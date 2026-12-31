@@ -9,6 +9,7 @@ Z=['uv','run','-q','--no-project','--with','ziglang','python','-m','ziglang']
 def sh(*a):
     r=subprocess.run(a,capture_output=True,text=True)
     if r.returncode: sys.exit((r.stderr+r.stdout)[:6000])
+sh('uv','run','-q','--no-project','--with','pillow','--with','numpy','python',B+'/tools/digits.py',os.environ.get('RUSH_DISC',B+'/build/disc')+'/files',B+'/build/chiffres.inc')
 boot=bytearray(open(SRC,'rb').read()); CH,CHA=0x5360,0x80900000             # channel.dol dans boot.dol ; ses sections hautes : adresse = CHA + position
 def ou(a): return CH+a-CHA
 def m32(a): return struct.unpack_from('>I',boot,ou(a))[0]
@@ -17,7 +18,7 @@ def gonfler(a): d=zlib.decompressobj(-15); return bytearray(d.decompress(bytes(b
 I0,D0=0x802d84a0,0x80800000; PI,PD=gonfler(0x809ab750),gonfler(0x809e4688)
 assert (len(PI),len(PD))==(0x82588,0x1a36c),'pas la version 1.0-beta.95'
 TXT,DAT=I0+len(PI)+31&~31,D0+len(PD)+31&~31
-HAUT=0x917c0000; LOIN=['chiffres','choix','classement','nombre']            # gros fichiers : code en MEM2, copie et rendu executable par demarrage.c
+HAUT=0x917c0000; LOIN=['chiffres','choix','classement','nombre']            # gros fichiers : code en MEM2, copie et rendu executable par online_boot.c
 src=sorted(glob.glob(B+'/src/*.c'))+[B+'/tools/online_boot.c']; objs=[]
 for s in src:
     o=f'{T}/ddd-{os.path.basename(s)}.o'; objs.append(o)
@@ -56,6 +57,6 @@ boot[ou(LI):ou(LI)+len(i)]=i; ecrire(0x809e4680,len(i))
 assert m32(0x809ea6f8)==24688; ecrire(0x809ea6f8,len(d)); boot[ou(LD):ou(LD)+len(d)]=d
 def viser(lis,addi,a): ecrire(lis,m32(lis)&0xffff0000|(a+0x8000>>16)); ecrire(addi,m32(addi)&0xffff0000|a&0xffff)
 viser(0x80917f0c,0x80917f20,LI); viser(0x80917f14,0x80917f24,LD)
-ecrire(0x80a685fc,12); ecrire(0x80a685f8,LH); ecrire(0x80a685f4,len(PH)); boot[ou(LH):ou(LH)+len(PH)]=PH   # lus par demarrage.c
-out=OUT; open(out,'wb').write(boot); open(out+'.nbkarts','w').write(str(ou(0x80a685fc)))
+ecrire(0x80a685fc,12); ecrire(0x80a685f8,LH); ecrire(0x80a685f4,len(PH)); boot[ou(LH):ou(LH)+len(PH)]=PH   # lus par online_boot.c
+out=OUT; open(out,'wb').write(boot)
 print(f'code {TXT:#x}..{I0+len(PI):#x}, MEM2 {len(PH)} octets, reste {LH-LD-len(d)} dans boot.dol, donnees {DAT:#x}..{D0+len(PD):#x}, {len(H)} crochets -> {out}')

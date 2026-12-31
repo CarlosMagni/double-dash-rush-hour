@@ -109,5 +109,5 @@ La commande lance un Dolphin qui fait une course tout seul à 24 karts, et véri
 - [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd), de Pablo Stebler et de ses contributeurs, rend le jeu en ligne possible. Rush Hour est un projet séparé : merci de ne pas leur signaler ses bugs.
 - La [décompilation du jeu](https://github.com/doldecomp/mkdd) a donné les noms et la logique des fonctions d'origine.
 - L'essentiel de ce code a été écrit avec une IA (Claude), puis testé dans le jeu.
-- Licence : [AGPL-3.0](LICENSE.md), comme Double Dash Deluxe.
-- Ce dépôt ne contient aucun fichier du jeu. *Mario Kart* appartient à Nintendo, qui n'a aucun lien avec ce projet.
+- Licence : [AGPL-3.0 ou ultérieure](NOTICE.md), comme Double Dash Deluxe.
+- Ce dépôt ne contient aucun fichier du jeu. Ce qu'il fabrique sur votre ordinateur, si : **partagez ce dépôt, pas les fichiers fabriqués**. *Mario Kart* appartient à Nintendo, qui n'a aucun lien avec ce projet.

@@ -11,7 +11,7 @@ void *apparaitre(void *mgr, u32 genre, f32 *p, f32 *v);JEU(apparaitre, 0x8020926
 #define VIRTUEL(o, n) PTR(PTR(o, 0), n)
 /* ItemObj : +0x7c genre, +0x118 etat, +0x120 proprietaire, +0x134 karts touches, +0x138 karts touchables, +0x140 reaction.
    Les deux masques sont indexes par kart : B prend les bits 8 a 11 (le jeu y met 1 partout sauf le lanceur). */
-/* ponytail: 24 cases pour les objets et 8 pour le decor ; au-dela, deux karts partagent une case et l'un peut passer au travers juste apres l'autre. */
+/* 24 cases pour les objets et 8 pour le decor ; au-dela, deux karts partagent une case et l'un peut passer au travers juste apres l'autre. */
 #define BIT(i) (0x100u << ((pq->premier + (i)) % 24))
 
 /* Sphere de choc du kart, comme GeographyObjManager::calc : tables par modele de kart (rayon, haut, avant). */

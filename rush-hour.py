@@ -195,9 +195,13 @@ def test(args):
             if not state:                                   # still in the menus
                 button = 'START' if presses < 6 else 'A'
                 presses += 1
-                for action in ('PRESS ', 'RELEASE '):
-                    os.write(pipe, f'{action}{button}\n'.encode())
-                    time.sleep(.1)
+                try:
+                    for action in ('PRESS ', 'RELEASE '):
+                        os.write(pipe, f'{action}{button}\n'.encode())
+                        time.sleep(.1)
+                except BrokenPipeError:                     # Dolphin closes and reopens it while it starts
+                    os.close(pipe)
+                    pipe = None
             else:
                 time.sleep(.5)
     finally:

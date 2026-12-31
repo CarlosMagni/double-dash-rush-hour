@@ -1,6 +1,8 @@
 # The server with bots
 
-This is the official server of [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd) at the commit written in `rush-hour.py`, plus [bots.patch](bots.patch). The protocol is unchanged: players need nothing but DDD 1.0-beta.95.
+This is a **modified version** of the server of [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd), changed by CarlosMagni in December 2026: the official code at the commit written in `rush-hour.py`, plus [bots.patch](bots.patch). The protocol is unchanged, so players need nothing but DDD 1.0-beta.95.
+
+Its licence, the AGPL, asks you to offer the source to the people who connect. The welcome message in `ddd-server.conf` does it: keep the link.
 
 `python3 rush-hour.py server` downloads the official code, applies the patch, builds it and runs it (UDP port 3549, or `--port`). It builds in `server/build/` and keeps its files in `server/run/`.
 

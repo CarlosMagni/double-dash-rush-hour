@@ -9,7 +9,7 @@ typedef unsigned int u32; typedef unsigned short u16; typedef short s16; typedef
 #define F32(p, o) (*(f32 *)((char *)(p) + (o)))
 #define PTR(p, o) (*(void **)((char *)(p) + (o)))
 #define G(adr) (*(void **)(adr))
-/* Nombre de karts : total voulu (joueur + 7 IA du jeu compris) et karts par paquet (1 a 8). Reglables par construire.py --karts N --paquet M. */
+/* Nombre de karts : total voulu (joueur + 7 IA du jeu compris) et karts par paquet (1 a 8). Reglables par build_solo.py --karts N --paquet M. */
 #ifndef KARTS
 #define KARTS 12
 #endif

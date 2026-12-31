@@ -1,7 +1,7 @@
 /* Ce qui change quand la greffe tourne dans DDD (compile avec -DDDD par tools/build_online.py). Hors ligne : rien. */
 #include "douze.h"
 #ifdef DDD
-/* Les 28 derniers Mo de l'arene MEM2 de DDD, reserves par construire_ddd.py : le tas de course de MEM1 n'a pas la place pour B. */
+/* Les 28 derniers Mo de l'arene MEM2 de DDD, reserves par build_online.py : le tas de course de MEM1 n'a pas la place pour B. */
 void *creerTas(void *, u32, void *parent, int);        JEU(creerTas, 0x8001287c)
 void *prendreTas(void *);                              JEU(prendreTas, 0x80014b28)
 void viderTas(void *);                                 JEU(viderTas, 0x80014cb8)

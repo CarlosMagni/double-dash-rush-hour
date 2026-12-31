@@ -109,5 +109,5 @@ This starts a Dolphin that races by itself with 24 karts, and checks that the 16
 - [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd), by Pablo Stebler and its contributors, makes online play possible. Rush Hour is a separate project: please do not report its bugs to them.
 - The [decompilation of the game](https://github.com/doldecomp/mkdd) gave the names and the logic of the original functions.
 - Most of this code was written with an AI (Claude), then tested in the game.
-- Licence: [AGPL-3.0](LICENSE.md), like Double Dash Deluxe.
-- This repository contains no file from the game. *Mario Kart* belongs to Nintendo, which has nothing to do with this project.
+- Licence: [AGPL-3.0 or later](NOTICE.md), like Double Dash Deluxe.
+- This repository contains no file from the game. What it builds on your computer does: **share this repository, not the built files**. *Mario Kart* belongs to Nintendo, which has nothing to do with this project.

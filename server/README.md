@@ -1,6 +1,6 @@
 # The server with bots
 
-This is a **modified version** of the server of [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd), changed by CarlosMagni in December 2026: the official code at the commit written in `rush-hour.py`, plus [bots.patch](bots.patch). The protocol is unchanged, so players need nothing but DDD 1.0-beta.95.
+This is a **modified version** of the server of [Double Dash Deluxe](https://github.com/doubledashdeluxe/ddd), changed by CarlosMagni in December 2026: the official code at the commit written in `rush-hour.py`, plus [bots.patch](bots.patch). The protocol is unchanged, so players need nothing but DDD 1.0-beta.95. Those who also have the mod get bots that stop when they are hit.
 
 Its licence, the AGPL, asks you to offer the source to the people who connect. The welcome message in `ddd-server.conf` does it: keep the link.
 
@@ -15,7 +15,7 @@ A bot follows a race that somebody really drove. When nobody votes for a course 
 Two ways to teach them courses:
 
 - Put replays of DDD (`.gkr`, 60 Hz, Versus) in `server/run/run/bots/`. They are picked up within seconds.
-- Or drive: with `bots = 0`, at least two players race in Versus at 60 Hz and finish. Then set `bots = 6` again and restart the server, which learns from those races.
+- Or drive: with `bots = 0`, at least two players race in Versus at 60 Hz and finish. Then set `bots = 7` again and restart the server, which learns from those races.
 
 Recordings are not included here: they belong to the people who drove them.
 
@@ -25,12 +25,13 @@ In `server/run/run/ddd-server.conf`, read at startup:
 
 | Setting | Meaning |
 |---|---|
-| `bots = 6` | bots per worldwide room, 0 to 7. The room stops at 8 karts. |
-| `bots_speed = 90` | their speed, from 50 to 110 percent of the recordings |
+| `bots = 7` | the most bots per worldwide room, 0 to 7. They complete the room to 8 karts and make way for people. |
+| `bots_speed = 88` | their speed, from 50 to 110 percent of the recordings. A few points change a lot: with recordings of good players, 85 is easy and 90 is hard. |
 | `bots_items = 1` | lets the bots throw items. Off by default, as it still needs work. |
 
 ## Known limits
 
 - The bots still shake a little on the players' screens.
-- They do not reliably stop when they get hit.
+- They stop when a player who has the mod hits them. For players with plain DDD, the server has to guess, and it misses some.
+- A player who shuts the game down instead of leaving through the menu makes the others wait, 50 seconds at most.
 - Bots join worldwide rooms only, in Versus without teams.

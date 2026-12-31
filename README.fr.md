@@ -25,14 +25,14 @@ python3 rush-hour.py solo "votre jeu.iso"     # votre disque européen, et Dolph
 | **Vous jouez à** | le jeu d'origine, dans Dolphin | [Double Dash Deluxe](https://mkdd.org/wiki/Double_Dash_Deluxe) (DDD), dans Dolphin |
 | **Rush Hour ajoute** | jusqu'à 92 karts conduits par l'IA du jeu | un serveur qui remplit la salle avec des bots, jusqu'à 8 karts |
 | **Combien de karts** | de 8 à 100, au choix sur l'écran des coupes | 8 pour l'instant, davantage [en cours](#où-ça-en-est) |
-| **Il faut** | votre disque européen | DDD 1.0-beta.95 et votre disque européen |
-| **Commande** | `rush-hour.py solo` | `rush-hour.py online` et `rush-hour.py server` |
+| **Il faut** | votre disque européen | DDD 1.0-beta.95, un mod communautaire qui ajoute le jeu en ligne |
+| **Commande** | `rush-hour.py solo` | `rush-hour.py server`, pour l'hôte seulement |
 
-C'est le même mod dans les deux cas. `online` l'ajoute à DDD, où les courses de Grand Prix peuvent monter à 80 karts. Dans une salle en ligne, il se met en veille et les bots viennent du serveur : des amis sans le mod peuvent donc vous rejoindre.
+En ligne, seul l'hôte a besoin de ce dépôt : vos amis utilisent simplement DDD. Les karts en plus peuvent aussi aller [dans DDD](#plus-de-karts-dans-ddd), pour ses courses hors ligne.
 
 ## Jouer en solo ou en écran partagé
 
-Il faut [Dolphin](https://dolphin-emu.org), Python 3.9 ou plus récent, [uv](https://docs.astral.sh/uv/) et **votre propre copie du jeu européen** (GM4P01), en `.iso` ou en dossier extrait par Dolphin.
+Téléchargez ce dépôt et ouvrez un terminal dans son dossier. Il faut [Dolphin](https://dolphin-emu.org), Python 3.9 ou plus récent, [uv](https://docs.astral.sh/uv/) et **votre propre copie du jeu européen** (GM4P01), en `.iso` ou en dossier extrait par Dolphin.
 
 ```bash
 python3 rush-hour.py solo "chemin/vers/votre jeu.iso"
@@ -40,11 +40,11 @@ python3 rush-hour.py solo "chemin/vers/votre jeu.iso"
 
 La commande construit le mod, puis lance le jeu. Votre disque est seulement lu, jamais modifié, et les fois suivantes vous pouvez omettre son chemin.
 
-Sur l'écran des coupes, poussez le **stick C ou la croix à gauche ou à droite** pour choisir le nombre de karts : 8, 12, 16, 20, 24, 32, 48, 64 ou 100. À 8, vous retrouvez le jeu d'origine.
+En Grand Prix, sur l'écran des coupes, poussez le **stick C ou la croix à gauche ou à droite** pour choisir le nombre de karts : 8, 12, 16, 20, 24, 32, 48, 64 ou 100. Le départ est à 12. À 8, vous retrouvez le jeu d'origine.
 
 ## Jouer en ligne avec des amis et des bots
 
-**1. L'un de vous lance le serveur.** Il lui faut [Rust](https://rustup.rs) et git.
+**1. L'un de vous lance le serveur.** Il lui faut Python, [Rust](https://rustup.rs) et git, et le port UDP 3549 ouvert aux autres.
 
 ```bash
 python3 rush-hour.py server
@@ -52,7 +52,7 @@ python3 rush-hour.py server
 
 Une ligne affiche sa clé publique (`Public key`). **Les bots ont besoin d'enregistrements des circuits**, qui ne sont pas fournis : [server/README.md](server/README.md) (en anglais) explique comment les obtenir, ainsi que les réglages.
 
-**2. Chaque joueur ajoute ce serveur** sur la carte SD de DDD, dans un fichier nommé `ddd/servers/rush-hour.ini` :
+**2. Chaque joueur ajoute ce serveur** sur la carte SD qu'utilise DDD (dans Dolphin, la carte SD émulée de la Wii), dans un fichier nommé `ddd/servers/rush-hour.ini` :
 
 ```ini
 [Config]
@@ -61,14 +61,18 @@ address = adresse.du.serveur:3549
 publickey = la clé publique affichée par le serveur
 ```
 
-**3. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »). Deux joueurs reçoivent six bots.
+**3. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »), en Versus sans équipes. Il y a six bots par défaut : à deux, vous êtes donc 8.
 
-Pour avoir aussi plus de karts dans les courses hors ligne de DDD, ajoutez le mod à son dossier :
+## Plus de karts dans DDD
+
+C'est facultatif, et sans rapport avec les bots. Cela ajoute les karts en plus, jusqu'à 80, au Grand Prix hors ligne de DDD. En ligne, le mod se met en veille. Donnez le dossier qui contient son `boot.dol` :
 
 ```bash
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" "chemin/vers/votre jeu.iso"
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" --undo   # retour à l'original
 ```
+
+Au-delà d'environ 40 karts, augmentez vous-même la vitesse du processeur émulé dans Dolphin (Configuration, Avancé).
 
 ## Où ça en est
 
@@ -84,17 +88,17 @@ python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" --undo   # retour �
 Limites connues :
 
 - Version européenne seulement (GM4P01), et dans Dolphin seulement. Une vraie GameCube n'a ni la mémoire ni la vitesse.
-- Vitesse : `solo` accélère tout seul le processeur émulé. Sans affichage, la pleine vitesse a été mesurée jusqu'à 64 karts ; à 100, le jeu ralentit.
-- Les karts en plus ne ramassent pas les boîtes à objets, et une étoile ne les renverse pas.
+- Vitesse : `solo` accélère tout seul le processeur émulé. Rendu graphique coupé, la pleine vitesse a été mesurée jusqu'à 64 karts. À 100, le jeu ralentit.
+- Les karts en plus lancent carapaces et bananes tout seuls, sans ramasser de boîtes à objets. Une étoile ne les renverse pas.
 - Développé et testé sur Mac. Linux devrait marcher, Windows n'est pas testé.
 
 ## Vérifier que tout marche
 
 ```bash
-python3 rush-hour.py test
+python3 rush-hour.py test "chemin/vers/votre jeu.iso"
 ```
 
-La commande lance un Dolphin caché qui fait une course tout seul à 24 karts, et vérifie que chaque kart roule, sans aucun accès mémoire invalide. Il faut moins d'une minute.
+La commande lance un Dolphin qui fait une course tout seul à 24 karts, et vérifie que les 16 karts ajoutés roulent, sans aucun accès mémoire invalide. Il faut moins d'une minute, sur macOS et Linux.
 
 ## Comment ça marche
 

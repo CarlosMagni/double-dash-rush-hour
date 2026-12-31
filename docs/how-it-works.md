@@ -53,10 +53,10 @@ The game normally gets 24 MB of memory. Each added kart takes about 320 KB, so t
 
 ## Inside Double Dash Deluxe
 
-DDD checks that your disc is untouched, so nothing can be changed there. `game/tools/build_online.py` works on a copy of its `boot.dol` instead. Most of the added code goes to the second memory of the Wii, which has room to spare.
+DDD checks that your disc is untouched, so nothing can be changed there. `game/tools/build_online.py` works on a copy of its `boot.dol` instead. Half of the added code, and all the data of the added karts, go to the second memory of the Wii, which has room to spare.
 
 In an online room, the mod does not create any pack: the game runs exactly the way DDD wants.
 
 ## Bots online
 
-In an online race, each player's game decides where its own kart is, and the server passes it on. A bot is a player that exists only on the server: it follows a lap that somebody really drove, at its own speed and from its own place on the grid. The players' games cannot tell the difference.
+In an online race, each player's game decides where its own kart is, and the server passes it on. A bot is a player that exists only on the server: it follows a race that somebody really drove, at its own speed and from its own place on the grid. The players' games cannot tell the difference.

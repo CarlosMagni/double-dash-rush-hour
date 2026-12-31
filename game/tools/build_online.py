@@ -55,11 +55,8 @@ LI,LD=0x809ea700,0x80a29698                                                # pla
 i,d=tasser(PI),tasser(PD); LH=0x80a685f0-len(PH)&~31; assert len(i)<=LD-LI and LD+len(d)<=LH
 boot[ou(LI):ou(LI)+len(i)]=i; ecrire(0x809e4680,len(i))
 assert m32(0x809ea6f8)==24688; ecrire(0x809ea6f8,len(d)); boot[ou(LD):ou(LD)+len(d)]=d
-LOOPS=B+'/tools/loops.bin'                                                   # trajets des karts en plus en ligne, copies en MEM2 par online_boot.c ; sans eux, les salles restent a 8 karts
-if os.path.exists(LOOPS):
-    BO=open(LOOPS,'rb').read(); BO=struct.pack('>I',sum(struct.unpack(f'>{len(BO)//4-1}I',BO[4:]))&0xffffffff)+BO; LB=0x80a50000
-    assert LD+len(d)<=LB and len(BO)<=0xb000 and LB+0xb000<=LH; boot[ou(LB):ou(LB)+len(BO)]=BO
-else: print('No routes for the online karts (game/tools/loops.bin): online rooms stay at 8 karts, see the README.')
+BO=open(B+'/tools/loops.bin','rb').read(); BO=struct.pack('>I',sum(struct.unpack(f'>{len(BO)//4-1}I',BO[4:]))&0xffffffff)+BO; LB=0x80a50000   # trajets des karts en plus en ligne, copies en MEM2 par online_boot.c
+assert LD+len(d)<=LB and len(BO)<=0xb000 and LB+0xb000<=LH; boot[ou(LB):ou(LB)+len(BO)]=BO
 def viser(lis,addi,a): ecrire(lis,m32(lis)&0xffff0000|(a+0x8000>>16)); ecrire(addi,m32(addi)&0xffff0000|a&0xffff)
 viser(0x80917f0c,0x80917f20,LI); viser(0x80917f14,0x80917f24,LD)
 ecrire(0x80a685fc,8); ecrire(0x80a685f8,LH); ecrire(0x80a685f4,len(PH)); boot[ou(LH):ou(LH)+len(PH)]=PH   # lus par online_boot.c

@@ -157,8 +157,8 @@ def online(args):
     run(sys.executable, HERE + '/game/tools/build_online.py', original, BUILD + '/boot.dol')
     open(ours, 'w').write(sha1(BUILD + '/boot.dol'))         # to recognise it next time
     shutil.copy(BUILD + '/boot.dol', boot)
-    print("""Done. Start Double Dash Deluxe as usual. Offline, it asks how many karts you want, up to 80.
-Online, rooms stay at 8 karts for now, see the README.
+    print("""Done. Start Double Dash Deluxe as usual. It asks how many karts you want: up to 80 offline, 24 online.
+Online, EVERY player must do this with the same version of Rush Hour, and the server must be the one of rush-hour.py too.
 Past 24 karts, make the emulated processor faster. In Dolphin: Config, Advanced, "Enable Emulated CPU Clock Override", 300 %.
 Or for this game only: File, Open User Folder, then a file named GameSettings/0001000844444443.ini with these three lines:
 [Core]

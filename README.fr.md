@@ -8,7 +8,7 @@
 
 - **100 vrais karts.** Chacun a la physique et l'IA du jeu. Ils vous rentrent dedans, lancent des carapaces, et comptent dans votre position, sur la mini-carte et dans le classement.
 - **Vous choisissez combien**, de 8 à 100, sur un écran qui a l'air de faire partie du jeu. En solo ou en écran partagé.
-- **En ligne avec des amis.** Des bots remplissent la salle, sur un protocole réseau qui ignore tout des bots. Chez nous, on roule à **24 karts en ligne** ; cette partie n'est [pas encore dans ce dépôt](#24-karts-en-ligne).
+- **En ligne avec des amis.** Des bots remplissent la salle, sur un protocole réseau qui ignore tout des bots. Jusqu'à **24 karts dans la même course en ligne**, au même endroit sur tous les écrans.
 
 ```bash
 python3 rush-hour.py solo "votre jeu.iso"     # votre disque européen, et Dolphin
@@ -23,12 +23,12 @@ python3 rush-hour.py solo "votre jeu.iso"     # votre disque européen, et Dolph
 |  | Solo et écran partagé | En ligne |
 |---|---|---|
 | **Vous jouez à** | le jeu d'origine, dans Dolphin | [Double Dash Deluxe](https://mkdd.org/wiki/Double_Dash_Deluxe) (DDD), dans Dolphin |
-| **Rush Hour ajoute** | jusqu'à 92 karts conduits par l'IA du jeu | un serveur qui remplit la salle avec des bots |
-| **Combien de karts** | de 8 à 100 | 8 pour l'instant, [24 à venir](#24-karts-en-ligne) |
+| **Rush Hour ajoute** | jusqu'à 92 karts conduits par l'IA du jeu | un serveur qui remplit la salle avec des bots, et 16 karts de plus |
+| **Combien de karts** | de 8 à 100 | de 8 à 24 |
 | **Il faut** | votre disque européen | DDD 1.0-beta.95, un mod communautaire qui ajoute le jeu en ligne |
-| **Commande** | `rush-hour.py solo` | `rush-hour.py server`, pour l'hôte seulement |
+| **Commande** | `rush-hour.py solo` | `rush-hour.py server` pour l'hôte, `rush-hour.py online` pour chaque joueur |
 
-En ligne, seul l'hôte a besoin de ce dépôt : vos amis utilisent simplement DDD. Les karts en plus peuvent aussi aller [dans DDD](#plus-de-karts-dans-ddd), pour ses courses hors ligne.
+Les amis qui ont seulement DDD peuvent venir aussi : tout le monde joue alors à 8 karts.
 
 ## Jouer en solo ou en écran partagé
 
@@ -65,22 +65,26 @@ address = adresse.du.serveur:3549
 publickey = la clé publique affichée par le serveur
 ```
 
-**3. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »), en Versus sans équipes. Les bots complètent toujours la salle à 8 karts : sept si vous êtes seul, six si vous êtes deux. Celui qui arrive prend la place d'un bot.
-
-### 24 karts en ligne
-
-![24 karts dans une course en ligne, vus de la dernière place](docs/images/online-24-karts.jpg)
-
-Ça marche : nous jouons sur deux MacBook en Wi-Fi à 24 karts, et les deux écrans montrent la même course. **Ce n'est pas encore utilisable depuis ce dépôt.** Les karts ajoutés suivent un trajet sur chaque circuit, et les nôtres ont été calculés à partir de courses conduites par d'autres joueurs, donc nous ne les publions pas. Le code est là (`game/src/reseau.c`, `canal.c`) ; des trajets roulés par l'IA du jeu les remplaceront.
-
-## Plus de karts dans DDD
-
-C'est facultatif. Cela ajoute les karts en plus, jusqu'à 80, au Grand Prix hors ligne de DDD. En ligne, le mod dit au serveur quels bots vous touchez. Donnez le dossier qui contient son `boot.dol` :
+**3. Chaque joueur ajoute le mod** à DDD, pour dépasser 8 karts. Donnez le dossier qui contient son `boot.dol` :
 
 ```bash
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" "chemin/vers/votre jeu.iso"
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" --undo   # retour à l'original
 ```
+
+**4. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »), en Versus sans équipes. Les bots complètent toujours la salle à 8 karts : sept si vous êtes seul, six si vous êtes deux. Celui qui arrive prend la place d'un bot.
+
+### 24 karts en ligne
+
+![24 karts dans une course en ligne, vus de la dernière place](docs/images/online-24-karts.jpg)
+
+Le jeu demande le nombre de karts juste avant le vote pour le circuit, de 8 à 24. Si plusieurs joueurs le changent, le plus grand nombre l'emporte. Nous jouons comme ça sur deux MacBook en Wi-Fi.
+
+**Tout le monde doit avoir la même version du mod.** Si un joueur a DDD sans le mod, la course se fait simplement à 8 karts. Si deux joueurs ont des versions différentes, les karts ajoutés ne seront pas au même endroit sur leurs écrans.
+
+## Plus de karts dans les courses hors ligne de DDD
+
+Avec le même mod installé (étape 3 ci-dessus), le Grand Prix hors ligne de DDD accepte jusqu'à 80 karts.
 
 ## Vitesse
 
@@ -98,15 +102,16 @@ C'est la console émulée qui limite, pas votre ordinateur. Mesuré dans DDD sur
 
 | | Solo, écran partagé | DDD hors ligne | DDD en ligne |
 |---|---|---|---|
-| Karts | de 8 à 100 | de 8 à 80 | 8, [24 à venir](#24-karts-en-ligne) |
-| Karts en plus qui roulent, vous rentrent dedans, se font toucher, lancent carapaces et bananes | oui | oui | |
-| Position au-delà de 8, têtes sur la mini-carte, classement avec tous les karts | oui | oui | |
+| Karts | de 8 à 100 | de 8 à 80 | de 8 à 24 |
+| Karts en plus qui roulent, vous rentrent dedans et se font toucher | oui | oui | oui |
+| Position au-delà de 8, têtes sur la mini-carte, classement avec tous les karts | oui | oui | oui |
 | Bots qui complètent toujours la salle à 8 | | | oui |
 | Bots qui s'arrêtent quand on les tape | | | oui, pour les joueurs qui ont le mod |
 
 Limites connues :
 
 - Version européenne seulement (GM4P01), et dans Dolphin seulement. Une vraie GameCube n'a ni la mémoire ni la vitesse.
+- En ligne, les objets d'un joueur touchent les karts ajoutés sur son écran ; sur les autres, le kart touché continue, puis tout se recale.
 - À 100 karts, en solo seulement, le jeu ralentit. À 3 ou 4 joueurs sur le même écran, il n'y a pas de karts en plus.
 - La carapace bleue ne regarde que les 8 karts d'origine, et les objets sont tirés comme si ces 8 étaient seuls. Les deux sont corrigés dans notre prochaine version.
 - Les karts en plus lancent carapaces et bananes tout seuls, sans ramasser de boîtes à objets. Une étoile ne les renverse pas.

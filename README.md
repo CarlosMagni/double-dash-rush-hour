@@ -8,7 +8,7 @@
 
 - **100 real karts.** Each one has the game's own physics and AI. They bump into you, throw shells, and count in your position, on the minimap and in the results.
 - **You choose how many**, from 8 to 100, on a screen that feels like part of the game. Alone or on a split screen.
-- **Online with friends.** Bots fill the room, on a network protocol that knows nothing about bots. We race with **24 karts online** at home; that part is [not in this repository yet](#24-karts-online).
+- **Online with friends.** Bots fill the room, on a network protocol that knows nothing about bots. Up to **24 karts in the same online race**, in the same place on every screen.
 
 ```bash
 python3 rush-hour.py solo "your game.iso"     # your European disc, and Dolphin
@@ -23,12 +23,12 @@ python3 rush-hour.py solo "your game.iso"     # your European disc, and Dolphin
 |  | Solo and split screen | Online |
 |---|---|---|
 | **You play** | the original game, in Dolphin | [Double Dash Deluxe](https://mkdd.org/wiki/Double_Dash_Deluxe) (DDD), in Dolphin |
-| **Rush Hour adds** | up to 92 karts driven by the game's own AI | a server that fills the room with bots |
-| **How many karts** | 8 to 100 | 8 for now, [24 to come](#24-karts-online) |
+| **Rush Hour adds** | up to 92 karts driven by the game's own AI | a server that fills the room with bots, and 16 more karts |
+| **How many karts** | 8 to 100 | 8 to 24 |
 | **You need** | your European disc | DDD 1.0-beta.95, a community mod that adds online play |
-| **Command** | `rush-hour.py solo` | `rush-hour.py server`, for the host only |
+| **Command** | `rush-hour.py solo` | `rush-hour.py server` for the host, `rush-hour.py online` for each player |
 
-Online, only the host needs this repository: your friends just use DDD. The extra karts can also go [inside DDD](#more-karts-inside-ddd), for its offline races.
+Friends who only have DDD can join too: everybody then plays with 8 karts.
 
 ## Play solo or on a split screen
 
@@ -65,22 +65,26 @@ address = the.address.of.the.server:3549
 publickey = the public key printed by the server
 ```
 
-**3. Play.** Choose the server, then a worldwide room, in Versus without teams. The bots always complete the room to 8 karts: seven if you are alone, six if you are two. Whoever arrives takes the place of a bot.
-
-### 24 karts online
-
-![24 karts in an online race, seen from the last place](docs/images/online-24-karts.jpg)
-
-This works: we race on two MacBooks over Wi-Fi with 24 karts, and both screens show the same race. **It is not usable from this repository yet.** The added karts follow a route on each course, and ours were computed from races that other people drove, so we do not publish them. The code is here (`game/src/reseau.c`, `canal.c`); routes driven by the game's own AI will replace them.
-
-## More karts inside DDD
-
-This is optional. It adds the extra karts, up to 80, to the offline Grand Prix of DDD. Online, it tells the server which bots you hit. Give the folder that holds its `boot.dol`:
+**3. Every player adds the mod** to DDD, to go beyond 8 karts. Give the folder that holds its `boot.dol`:
 
 ```bash
 python3 rush-hour.py online "path/to/Double Dash Deluxe" "path/to/your game.iso"
 python3 rush-hour.py online "path/to/Double Dash Deluxe" --undo   # back to the original
 ```
+
+**4. Play.** Choose the server, then a worldwide room, in Versus without teams. The bots always complete the room to 8 karts: seven if you are alone, six if you are two. Whoever arrives takes the place of a bot.
+
+### 24 karts online
+
+![24 karts in an online race, seen from the last place](docs/images/online-24-karts.jpg)
+
+The game asks for the number of karts just before the vote for the course, from 8 to 24. If several players change it, the largest number wins. We play this way on two MacBooks over Wi-Fi.
+
+**Everybody needs the same version of the mod.** If one player has DDD without it, the race simply has 8 karts. If two players have different versions, the added karts will not be in the same place on their screens.
+
+## More karts in the offline races of DDD
+
+With the same mod installed (step 3 above), the offline Grand Prix of DDD takes up to 80 karts.
 
 ## Speed
 
@@ -98,15 +102,16 @@ The limit is the emulated console, not your computer. Measured in DDD on a MacBo
 
 | | Solo, split screen | DDD, offline | DDD, online |
 |---|---|---|---|
-| Karts | 8 to 100 | 8 to 80 | 8, [24 to come](#24-karts-online) |
-| Extra karts that race, bump into you, get hit, throw shells and bananas | yes | yes | |
-| Your position beyond 8th, heads on the minimap, results with every kart | yes | yes | |
+| Karts | 8 to 100 | 8 to 80 | 8 to 24 |
+| Extra karts that race, bump into you and get hit | yes | yes | yes |
+| Your position beyond 8th, heads on the minimap, results with every kart | yes | yes | yes |
 | Bots that always fill the room to 8 | | | yes |
 | Bots that stop when you hit them | | | yes, for players who have the mod |
 
 Known limits:
 
 - Only the European version (GM4P01), and only in Dolphin. A real GameCube has neither the memory nor the speed.
+- Online, the items of a player hit the added karts on that player's screen; on the others, the kart that was hit keeps going, then everything falls back into place.
 - 100 karts, solo only, slow down. With 3 or 4 players on one screen, there are no extra karts.
 - The blue shell only looks at the 8 original karts, and items are drawn as if those 8 were alone. Both are fixed in our next version.
 - The extra karts throw shells and bananas on their own, without picking up item boxes. A star does not knock them over.

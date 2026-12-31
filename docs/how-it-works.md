@@ -75,7 +75,7 @@ All consoles in a race already share a frame counter. From it, from the course a
 
 The number of karts is chosen before the race and travels with the vote, in a byte that DDD already sends. If one player does not have the mod, everybody gets 8 karts.
 
-Without the route file, which is [not published yet](../README.md#24-karts-online), online rooms stay at 8 karts.
+The routes are in `game/tools/loops.bin`: one smooth lap per course, computed from races of Double Dash Deluxe players, plus the width that karts really use. Positions only, no names. Thanks to them.
 
 ## Bots online
 

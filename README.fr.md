@@ -38,13 +38,13 @@ Téléchargez ce dépôt et ouvrez un terminal dans son dossier. Il faut [Dolphi
 python3 rush-hour.py solo "chemin/vers/votre jeu.iso"
 ```
 
-La commande construit le mod, puis lance le jeu. Votre disque est seulement lu, jamais modifié, et les fois suivantes vous pouvez omettre son chemin.
+La commande construit le mod, puis lance le jeu. Il faut environ 1,5 Go de place, surtout pour le compilateur et une copie du jeu. Votre disque est seulement lu, jamais modifié, et les fois suivantes vous pouvez omettre son chemin.
 
 En Grand Prix, sur l'écran des coupes, poussez le **stick C ou la croix à gauche ou à droite** pour choisir le nombre de karts : 8, 12, 16, 20, 24, 32, 48, 64 ou 100. Le départ est à 12. À 8, vous retrouvez le jeu d'origine.
 
 ## Jouer en ligne avec des amis et des bots
 
-**1. L'un de vous lance le serveur.** Il lui faut Python, [Rust](https://rustup.rs) et git, et le port UDP 3549 ouvert aux autres.
+**1. L'un de vous lance le serveur.** Il lui faut Python, [Rust](https://rustup.rs) à jour et git, et le port UDP 3549 ouvert aux autres.
 
 ```bash
 python3 rush-hour.py server

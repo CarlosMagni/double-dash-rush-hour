@@ -52,5 +52,5 @@ for t,a,f in re.findall(r'^//@(bl!|bl|b|mot)\s+(0x[0-9a-fA-F]+)\s+(\w+)',txt,re.
 # l'arene commence apres la greffe
 refs=[(0x800e5c60,0x800e5c64),(0x800e5c98,0x800e5c9c)]   # OSInit
 for x,y in refs: mettre(x,lire(x)&0xffff0000|((ARENE+0x8000)>>16)); mettre(y,lire(y)&0xffff0000|(ARENE&0xffff))
-A=[x for x in sys.argv[1:] if x[0]!='-']; out=A[0] if A else T+'/main.dol'; open(out,'wb').write(d); print(f'greffe {len(blob)} octets, {k} crochets, arene deplacee a {len(refs)} endroit(s) -> {out}')
+A=[x for x in sys.argv[1:] if x[0]!='-']; out=A[0] if A else T+'/main.dol'; open(out,'wb').write(d); print(f'Mod built: {len(blob)} bytes, {k} hooks.')
 if '-v' in sys.argv: print({n:hex(v) for n,v in sy.items() if v>=BASE})

@@ -59,4 +59,4 @@ def viser(lis,addi,a): ecrire(lis,m32(lis)&0xffff0000|(a+0x8000>>16)); ecrire(ad
 viser(0x80917f0c,0x80917f20,LI); viser(0x80917f14,0x80917f24,LD)
 ecrire(0x80a685fc,12); ecrire(0x80a685f8,LH); ecrire(0x80a685f4,len(PH)); boot[ou(LH):ou(LH)+len(PH)]=PH   # lus par online_boot.c
 out=OUT; open(out,'wb').write(boot)
-print(f'code {TXT:#x}..{I0+len(PI):#x}, MEM2 {len(PH)} octets, reste {LH-LD-len(d)} dans boot.dol, donnees {DAT:#x}..{D0+len(PD):#x}, {len(H)} crochets -> {out}')
+print(f'Mod built: {I0+len(PI)-TXT+len(PH)} bytes, {len(H)} hooks.')

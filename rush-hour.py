@@ -22,9 +22,13 @@ DDD_URL, DDD_COMMIT = 'https://github.com/doubledashdeluxe/ddd', 'a0ef62d423b5a3
 sha1 = lambda path: hashlib.sha1(open(path, 'rb').read()).hexdigest()
 
 
-def run(*command, **options):
-    if subprocess.run(command, **options).returncode:
-        sys.exit('Stopped: ' + ' '.join(map(str, command[:3])) + ' failed.')
+def run(*command, hint='', **options):
+    try:
+        failed = subprocess.run(command, **options).returncode
+    except FileNotFoundError:
+        failed = True
+    if failed:
+        sys.exit('Stopped: ' + ' '.join(map(str, command[:3])) + ' failed. ' + hint)
 
 
 def extract(iso, out):
@@ -63,23 +67,32 @@ def extract(iso, out):
 
 
 def copy(source, target):
-    """Same files under another folder; hard links where possible, as the game weighs over 1 GB."""
+    """Same files under another folder; hard links where possible, as the game is big. Complete or absent, even when interrupted."""
     def one(a, b):
         try:
             os.link(a, b)
         except OSError:
             shutil.copy(a, b)
-    shutil.copytree(source, target, copy_function=one)
+    shutil.rmtree(target + '.part', ignore_errors=True)
+    shutil.copytree(source, target + '.part', copy_function=one)
+    os.rename(target + '.part', target)
 
 
 def game(path):
     """Makes DISC ready from what the player gave."""
-    if not os.path.exists(DISC + '/sys/main.dol'):
-        if not path:
-            sys.exit('Which game? Give your .iso or extracted folder once, it is remembered.')
-        shutil.rmtree(DISC, ignore_errors=True)
+    note = BUILD + '/disc.txt'                               # where DISC comes from
+    if path:
+        path = os.path.realpath(os.path.expanduser(path))
+        if not os.path.exists(path):
+            sys.exit(f'{path}: no such file or folder.')
+    known = open(note).read() if os.path.exists(note) and os.path.exists(DISC) else None
+    if not known and not path:
+        sys.exit('Which game? Give your .iso or extracted folder once, it is remembered.')
+    if path and path != known:
+        for old in (DISC, DISC + '.part', SOLO):
+            shutil.rmtree(old, ignore_errors=True)
+        os.makedirs(BUILD, exist_ok=True)
         print('Reading the game...')
-        path = os.path.expanduser(path)
         if os.path.isdir(path):
             if not os.path.exists(path + '/sys/main.dol'):
                 sys.exit(f'{path}: no sys/main.dol in there, this is not an extracted disc.')
@@ -87,6 +100,7 @@ def game(path):
         else:
             extract(path, DISC + '.part')
             os.rename(DISC + '.part', DISC)
+        open(note, 'w').write(path)
     if sha1(DISC + '/sys/main.dol') != GAME_SHA1:
         shutil.rmtree(DISC)
         sys.exit('This is not an untouched European version of the game (GM4P01), the only one supported.')
@@ -109,9 +123,9 @@ def build_solo(karts, *flags):
 
 def dolphin(*options):
     app = '/Applications/Dolphin.app/Contents/MacOS/Dolphin'
-    found = os.environ.get('DOLPHIN') or shutil.which('dolphin-emu') or (app if os.path.exists(app) else None)
+    found = shutil.which(os.environ.get('DOLPHIN') or 'dolphin-emu') or (app if os.path.exists(app) and 'DOLPHIN' not in os.environ else None)
     if not found:
-        sys.exit('Dolphin not found. Set the DOLPHIN variable to its path.')
+        sys.exit('Dolphin not found. Set the DOLPHIN variable to the path of its program.')
     memory = ['-C', 'Dolphin.Core.RAMOverrideEnable=True', '-C', f'Dolphin.Core.MEM1Size={64 << 20}', '-C', f'Dolphin.Core.MEM2Size={64 << 20}']
     speed = ['-C', 'Dolphin.Core.OverclockEnable=True', '-C', 'Dolphin.Core.Overclock=4']      # the original processor gives up past 32 karts
     return subprocess.Popen([found, *options, '-b', *memory, *speed, '-e', SOLO + '/sys/main.dol'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -127,20 +141,21 @@ def solo(args):
 
 def online(args):
     folder = os.path.expanduser(args.folder)
-    boot, original = folder + '/boot.dol', folder + '/boot.dol.original'
+    boot, original, ours = folder + '/boot.dol', folder + '/boot.dol.original', folder + '/boot.dol.rush-hour'
     if not os.path.exists(boot):
         sys.exit(f'{folder}: no boot.dol in there, this is not a Double Dash Deluxe folder.')
+    current = sha1(boot)
+    if current != DDD_SHA1 and not (os.path.exists(ours) and current == open(ours).read()):
+        sys.exit('This boot.dol is neither Double Dash Deluxe 1.0-beta.95, the only version supported, nor ours. Nothing was changed.')
     if args.undo:
-        if not os.path.exists(original):
-            sys.exit('Nothing to undo.')
-        shutil.copy(original, boot)
-        return print('The original boot.dol is back.')
-    if not os.path.exists(original):
-        if sha1(boot) != DDD_SHA1:
-            sys.exit('Only Double Dash Deluxe 1.0-beta.95 is supported.')
+        if current != DDD_SHA1:
+            shutil.copy(original, boot)
+        return print('The original boot.dol is in place.')
+    if current == DDD_SHA1:
         shutil.copy(boot, original)
     game(args.game)
     run(sys.executable, HERE + '/game/tools/build_online.py', original, BUILD + '/boot.dol')
+    open(ours, 'w').write(sha1(BUILD + '/boot.dol'))         # to recognise it next time
     shutil.copy(BUILD + '/boot.dol', boot)
     print('Done. Start Double Dash Deluxe as usual.')
 
@@ -152,7 +167,7 @@ def server(args):
         run('git', 'clone', '-q', DDD_URL, source)
         run('git', '-C', source, 'checkout', '-q', DDD_COMMIT)
         run('git', '-C', source, 'apply', HERE + '/server/bots.patch')
-    run('cargo', 'build', '--release', '--bin', 'ddd-server', cwd=source + '/server')
+    run('cargo', 'build', '--release', '--bin', 'ddd-server', cwd=source + '/server', hint='An up-to-date Rust is needed: https://rustup.rs, then rustup update.')
     os.makedirs(data + '/run/bots', exist_ok=True)
     if not os.path.exists(data + '/run/ddd-server.conf'):
         shutil.copy(HERE + '/server/ddd-server.conf', data + '/run/ddd-server.conf')
@@ -190,7 +205,7 @@ def test(args):
             text = open(log, errors='replace').read() if os.path.exists(log) else ''
             if re.search('Unable to resolve|invalid|Invalid|Unknown instruction', text):
                 sys.exit(f'FAILED: invalid memory access, see {log}')
-            state = (re.findall(r'karts (\d+) .*?bougent (\d+)/(\d+)', text) or [None])[-1]
+            state = (re.findall(r'image (?!1 )\d+ karts (\d+) .*?bougent (\d+)/(\d+)', text) or [None])[-1]     # image 1 compares with nothing
             good = bool(state) and state[0] == str(args.karts) and state[1] == state[2]
             if not state:                                   # still in the menus
                 button = 'START' if presses < 6 else 'A'
@@ -211,24 +226,36 @@ def test(args):
     print(f'OK: {state[0]} karts in the race, the {state[2]} added ones all drive.')
 
 
+def karts(text):
+    if not text.isdigit() or not 8 <= int(text) <= 100:
+        raise argparse.ArgumentTypeError('between 8 and 100 karts')
+    return int(text)
+
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 commands = parser.add_subparsers(dest='command', required=True, metavar='solo | online | server | test')
-karts = lambda text: int(text) if 8 <= int(text) <= 100 else parser.error('between 8 and 100 karts')
-for name, action in (('solo', solo), ('test', test)):
-    p = commands.add_parser(name)
-    p.add_argument('game', nargs='?')
-    p.add_argument('--karts', type=karts, default=12 if name == 'solo' else 24)
-    p.add_argument('--build-only', action='store_true')
-    p.set_defaults(action=action)
-p = commands.add_parser('online')
-p.add_argument('folder')
-p.add_argument('game', nargs='?')
-p.add_argument('--undo', action='store_true')
+GAME = dict(nargs='?', help='your .iso or extracted folder; remembered after the first time')
+p = commands.add_parser('solo', help='build and play')
+p.add_argument('game', **GAME)
+p.add_argument('--karts', type=karts, default=12, help='8 to 100, can be changed in the game (12)')
+p.add_argument('--build-only', action='store_true', help='do not start the game')
+p.set_defaults(action=solo)
+p = commands.add_parser('test', help='check that it works')
+p.add_argument('game', **GAME)
+p.add_argument('--karts', type=karts, default=24, help='8 to 100 (24)')
+p.set_defaults(action=test)
+p = commands.add_parser('online', help='add the mod to Double Dash Deluxe')
+p.add_argument('folder', help='the folder that holds the boot.dol of Double Dash Deluxe')
+p.add_argument('game', **GAME)
+p.add_argument('--undo', action='store_true', help='put the original boot.dol back')
 p.set_defaults(action=online)
-p = commands.add_parser('server')
-p.add_argument('--port', type=int, default=3549)
-p.add_argument('--build-only', action='store_true')
+p = commands.add_parser('server', help='run a server with bots')
+p.add_argument('--port', type=int, default=3549, help='UDP port (3549)')
+p.add_argument('--build-only', action='store_true', help='do not start it')
 p.set_defaults(action=server)
 if __name__ == '__main__':
     args = parser.parse_args()
-    args.action(args)
+    try:
+        args.action(args)
+    except KeyboardInterrupt:
+        sys.exit('\nStopped.')

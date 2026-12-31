@@ -38,13 +38,13 @@ Download this repository and open a terminal in its folder. You need [Dolphin](h
 python3 rush-hour.py solo "path/to/your game.iso"
 ```
 
-This builds the mod, then starts the game. Your disc is only read, never changed, and the next times you can leave its path out.
+This builds the mod, then starts the game. It takes about 1.5 GB of disk space, mostly for the compiler and a copy of the game. Your disc is only read, never changed, and the next times you can leave its path out.
 
 In Grand Prix, on the cup screen, push the **C stick or the D-pad left or right** to choose the number of karts: 8, 12, 16, 20, 24, 32, 48, 64 or 100. It starts at 12. With 8, you get the original game.
 
 ## Play online with friends and bots
 
-**1. One of you runs the server.** It needs Python, [Rust](https://rustup.rs) and git, and UDP port 3549 open to the others.
+**1. One of you runs the server.** It needs Python, an up-to-date [Rust](https://rustup.rs) and git, and UDP port 3549 open to the others.
 
 ```bash
 python3 rush-hour.py server

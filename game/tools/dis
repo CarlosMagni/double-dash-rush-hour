@@ -1,0 +1,2 @@
+#!/bin/bash
+exec uv run -q --no-project --with capstone python "$(dirname "$0")/ppcdis.py" "$@"

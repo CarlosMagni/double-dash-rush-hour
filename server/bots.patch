@@ -1,0 +1,1982 @@
+diff --git a/data/version.txt b/data/version.txt
+index 38f8e88..71dfc83 100644
+--- a/data/version.txt
++++ b/data/version.txt
+@@ -1 +1 @@
+-dev
++1.0-beta.95
+diff --git a/server/src/bin/courses.bin b/server/src/bin/courses.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3c95dd877dc750885ec39fbff38a2bf0c8c7b50
+GIT binary patch
+literal 512
+zcmV+b0{{IKU!hy#`MG=n<9Y&ehiECaaS8M`<Fa6EIY{mU*HsW0dSCL&PLSxp8+ai(
+z&d*Z5Ro@k8NdE$IT1XeE(5LDhsAmvUW?^~M4GPVtDILHf(e=7q=JOwpa6@9Riw>Pd
+zRg@7<^VlNHXI%jTe>9*&(2v?FlS*~jT|H<SG#T4S-#}CJYp+62ZT5Vr;237-k7wE+
+za_B{1%R|Y*b3foo(zZl0^Mi_<MNW;M+`n62;zyL1U$&?6<D~vt#N)hHc~V0BcXfuX
+zqtu!5uJV4^9-R6T9oxgjEiU!2G!Y$Z_+lyPjd9ma@7^6d7faki0w}z0@W?^Vb19Ps
+zX4S57OWRC9uK)#dv!fLFGtNyc_f_%wj^|j+u(!*_b<-7cj*mk`KiwW3EZBmU5CuY;
+zkw1SCEIid$cyXP3pSix1&U!@_ZO~!MwXg=tpb@|)rbnJP1vNHNWJ`aKp<~mwcBT5b
+zj-@x`wJn(9faoQ?7}E5icH4lVN^y#v&d#geM$lN}Do&?`+SZ^!`N~I2No6w}%CJ1Y
+z6e!8n-3XxGsb!iLaipCLvgQV6;3#CSAP4C1JtKP8PJ83urHx+g!VekIpx*61tZ57R
+zVRz@widMAvNUF_a5@@|?5(#wt;+GAm5XHr6Um|@-h`QEphrt7oIfpZk^Ym>jzY|v4
+CD+2QX
+
+literal 0
+HcmV?d00001
+
+diff --git a/server/src/bin/fake.rs b/server/src/bin/fake.rs
+new file mode 100644
+index 0000000..c6d45c2
+--- /dev/null
++++ b/server/src/bin/fake.rs
+@@ -0,0 +1,114 @@
++//! Two command-line players that check the whole room flow: fake <port> <server pk hex> <races>
++use std::net::UdpSocket;
++use std::time::{Duration, Instant};
++use ddd_server::crypto::{kx, session::Session, x25519::X25519};
++use ddd_server::formats::online::*;
++use ddd_server::formats::version;
++use noise_protocol::DH;
++
++const COURSES: &[u8; 512] = include_bytes!("courses.bin");
++
++struct Player { name: &'static str, socket: UdpSocket, session: Session, state: Option<ServerState>, phase: u8, frame: u16, races: u32, finish: u16, log: String }
++
++impl Player {
++    fn new(name: &'static str, port: u16, pk: [u8; 32], finish: u16) -> Self {
++        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
++        socket.connect(("127.0.0.1", port)).unwrap();
++        socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
++        socket.send(&[0; 8]).unwrap();
++        let mut m = [0u8; 8 + kx::M1_SIZE];
++        assert_eq!(socket.recv(&mut m).unwrap(), 8);
++        let client = kx::ik_1(X25519::genkey(), pk, (&mut m[8..]).try_into().unwrap());
++        socket.send(&m).unwrap();
++        let mut m2 = [0u8; kx::M2_SIZE];
++        socket.recv(&mut m2).unwrap();
++        let session = kx::ik_3(client, &m2).ok().unwrap();
++        socket.set_nonblocking(true).unwrap();
++        Self { name, socket, session, state: None, phase: 0, frame: MIN_CLIENT_FRAME, races: 0, finish, log: String::new() }
++    }
++    fn send(&mut self, state: ClientState) {
++        let mut plain = [0u8; BUFFER_SIZE];
++        let len = plain.len() - state.write(&mut plain).unwrap().len();
++        let mut out = vec![0u8; len + Session::MAC_SIZE + Session::NONCE_SIZE];
++        self.session.encrypt(&plain[..len], &mut out);
++        let _ = self.socket.send(&out);
++    }
++    fn say(&mut self, text: String) { if text != self.log { println!("{} {text}", self.name); self.log = text; } }
++    fn tick(&mut self, t: Instant) {
++        let mut buf = [0u8; 4096];
++        while let Ok(n) = self.socket.recv(&mut buf) {
++            let Some(len) = n.checked_sub(Session::MAC_SIZE + Session::NONCE_SIZE) else { continue };
++            let mut plain = vec![0u8; len];
++            if self.session.decrypt(&buf[..n], &mut plain).is_ok() { self.state = ServerState::read(&plain).ok().map(|s| s.0); }
++        }
++        let secs = t.elapsed().as_secs_f32();
++        match self.state.take() {
++            Some(ServerState::Server(s)) if self.phase == 0 => if let ServerIdentity::Specified(s) = s.server_identity && s.course_count == 16 { self.phase = 1; },
++            Some(ServerState::Room(r)) => match r.server_room_state {
++                ServerRoomState::Main(m) => {
++                    let names: Vec<_> = m.karts.iter().map(|k| String::from_utf8_lossy(&k.players[0].name).into_owned()).collect();
++                    self.say(format!("salon {names:?} lance={} spect={}", m.continuing, m.spectating));
++                    if self.phase == 1 { self.phase = 2; }
++                    if m.continuing != 0 && self.phase == 2 { println!("{} {secs:.1}s vote", self.name); self.phase = 3; }
++                }
++                ServerRoomState::Error(()) => panic!("{} salon en erreur", self.name),
++            },
++            Some(ServerState::Poll(p)) if self.phase == 3 => match p.server_poll_state {
++                ServerPollState::Ready(p) => {
++                    println!("{} {secs:.1}s course {} choisie, grille {:?}", self.name, p.karts[p.selected_kart_index as usize].course_index, p.karts.iter().map(|k| (k.kart_index, k.start_index, k.course_index)).collect::<Vec<_>>());
++                    self.phase = 4; self.frame = MIN_CLIENT_FRAME;
++                }
++                ServerPollState::Error(()) => panic!("vote en erreur"), _ => (),
++            },
++            Some(ServerState::Race(r)) if self.phase == 4 => match r.server_race_state {
++                ServerRaceState::Main(m) => {
++                    if m.frame < MIN_CLIENT_FRAME - 5 { self.frame = MIN_CLIENT_FRAME; } else { self.frame = self.frame.max(m.frame.min(self.frame + 20)); }
++                    if m.frame % 300 == 0 && m.frame > 0 { let s = format!("f{} karts {:08b} tours {:?} fin {}", m.frame, m.kart_flags, m.karts.iter().map(|k| k.lap).collect::<Vec<_>>(), m.end_frame); self.say(s); }
++                    if !m.results.is_empty() {
++                        println!("{} {secs:.1}s RESULTATS {:?}", self.name, m.results.iter().map(|r| (r.kart_index, r.result_time)).collect::<Vec<_>>());
++                        self.races += 1; self.phase = 2; self.log.clear();
++                    }
++                }
++                ServerRaceState::Error(()) => panic!("course en erreur"),
++            },
++            _ => (),
++        }
++        let state = match self.phase {
++            0 => {
++                let half = usize::from((secs * 10.0) as u32 % 2 == 1) * 8;
++                let courses = (half..half + 8).map(|i| COURSES[i * 32..i * 32 + 32].try_into().unwrap()).collect();
++                ClientState::Server(ClientStateServer { update_version: UPDATE_VERSION, reserved: 0, protocol_version: PROTOCOL_VERSION, version: version::VERSION.as_bytes().try_into().unwrap(),
++                    client_identity: ClientIdentity::Specified(ClientIdentitySpecified { frame_rate: FrameRate::SixtyHz, region: b'P', platform: (*b"Fake").into(),
++                        players: [ClientPlayer { profile: 0, name: self.name.as_bytes().try_into().unwrap() }].into(), kart_count: 1, race_courses: courses, race_course_offset: half as u8, battle_courses: [].into(), battle_course_offset: 0 }) })
++            }
++            1 => ClientState::Room(ClientStateRoom { client_room_state: ClientRoomState::Search(ClientRoomStateSearch { mode_index: ModeIndex::Versus, pack_course_indices: (0..16).collect(), format: RoomOptionFormat::FreeForAll, room_nonce: [7; 16] }) }),
++            2 => ClientState::Room(ClientStateRoom { client_room_state: ClientRoomState::Main(ClientRoomStateMain { spectating_counter: 0, spectating: 0, options: ClientRoomOptions::None(()), continuing: 0 }) }),
++            3 => ClientState::Poll(ClientStatePoll { client_poll_state: ClientPollState::Ready(ClientPollStateReady { karts: [ClientPollKart { character_ids: [CharacterId::Mario, CharacterId::Luigi], kart_id: KartId::Mario, swapped: 0 }].into(), course_index: ClientCourseIndex::Specified(14) }) }),
++            _ => {
++                self.frame += 1;
++                let n = (self.frame - MIN_CLIENT_FRAME).min(30);
++                let frames = (0..n).map(|i| ClientRaceFrames { server_frame: self.frame - n + i, client_frame: self.frame - n + i }).collect();
++                let done = self.frame >= self.finish;
++                let kart = ClientRaceKart { inputs: [(0..n).map(|_| 1).collect()].into(), driver: 0, pos_x: 0, pos_y: 0, pos_z: 0, angle: 0, vel_x: 0, vel_z: 0, item_frames: [MIN_CLIENT_FRAME; 2], item_event_counter: 0, item_events: [].into(), hit_counter: 0, hit_kind: 0, hit_kart: 0, battle_counter: 0, battle_state: 0, rank: 0, lap: u8::from(!done), time: if done { u32::from(self.finish) * 16 } else { 0 } };
++                ClientState::Race(ClientStateRace { frame: self.frame, frames, karts: [kart].into(), item_counts: [0; 16], delayed_frames: 0, latency: 0, stability: 0 })
++            }
++        };
++        self.send(state);
++    }
++}
++
++fn main() {
++    let args: Vec<_> = std::env::args().collect();
++    let pk: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&args[2][i * 2..i * 2 + 2], 16).unwrap()).collect();
++    let (port, pk, races) = (args[1].parse().unwrap(), pk.try_into().unwrap(), args[3].parse::<u32>().unwrap());
++    let late = args.get(4).map_or(5.0, |s| s.parse().unwrap());
++    let t = Instant::now();
++    let mut players = vec![Player::new("AAA", port, pk, 1500)];
++    while players.iter().any(|p| p.races < races) {
++        if players.len() == 1 && t.elapsed().as_secs_f32() > late { println!("-- {late}s BBB arrive"); players.push(Player::new("BBB", port, pk, 1700)); }
++        for p in &mut players { p.tick(t); }
++        std::thread::sleep(Duration::from_micros(16500));
++        assert!(t.elapsed().as_secs() < 170, "trop long");
++    }
++    println!("OK {:.0}s", t.elapsed().as_secs_f32());
++}
+diff --git a/server/src/bin/traj.rs b/server/src/bin/traj.rs
+new file mode 100644
+index 0000000..4fc24de
+--- /dev/null
++++ b/server/src/bin/traj.rs
+@@ -0,0 +1,47 @@
++use std::fs;
++use anyhow::{Result, anyhow};
++use ddd_server::formats::online::*;
++
++fn main() -> Result<()> {
++    let buf = fs::read(std::env::args().nth(1).unwrap())?;
++    let bad = |()| anyhow!("bad");
++    let (_, rest) = Replay::read(&buf).map_err(bad)?;
++    let (race, rest) = ReplayRace::read(rest).map_err(bad)?;
++    eprintln!("mode {:?} course {} pack {:02x?} clients {}", race.mode_index, race.course_index, &race.pack_hash[..4], race.clients.len());
++    let (data, _) = yazi::decompress(rest, yazi::Format::Raw).map_err(|e| anyhow!("{e:?}"))?;
++    let mut d = &data[..];
++    let mut last = [0u16; 8];
++    let mut events = [0u8; 8];
++    while !d.is_empty() {
++        let (s, r) = ServerState::read(d).map_err(bad)?;
++        d = r;
++        match s {
++            ServerState::Poll(p) => {
++                if let ServerPollState::Ready(p) = p.server_poll_state {
++                    for k in &p.karts { eprintln!("kart {} start {} {:?} {:?} swapped {}", k.kart_index, k.start_index, k.character_ids, k.kart_id, k.swapped); }
++                }
++            }
++            ServerState::Race(rs) => {
++                let (_, r) = ReplayState::read(d).map_err(bad)?;
++                d = r;
++                if let ServerRaceState::Main(m) = rs.server_race_state {
++                    let mut j = 0;
++                    for i in 0..8 {
++                        if m.kart_flags & 1 << i == 0 { continue; }
++                        let k = &m.karts[j]; j += 1;
++                        if k.kart_frame == last[i] { continue; }
++                        last[i] = k.kart_frame;
++                        let new = k.item_event_counter.wrapping_sub(events[i]) as usize;
++                        events[i] = k.item_event_counter;
++                        for e in k.item_events.iter().take(new) {
++                            println!("E{i} {} {} {} {:?} {} {} {}", m.frame, k.kart_frame, e.event_item_id as u8, e.event_item_id, e.event_stick_y, e.event_pos_x, e.event_pos_z);
++                        }
++                        println!("{i} {} {} {:04x} {} {} {} {} {} {} {} {} {} {}", m.frame, k.kart_frame, k.inputs[0], k.driver, k.pos_x, k.pos_y, k.pos_z, k.angle, k.vel_x, k.vel_z, k.lap, k.time, k.item_event_counter);
++                    }
++                }
++            }
++            _ => (),
++        }
++    }
++    Ok(())
++}
+diff --git a/server/src/bot_race.rs b/server/src/bot_race.rs
+new file mode 100644
+index 0000000..953bb06
+--- /dev/null
++++ b/server/src/bot_race.rs
+@@ -0,0 +1,545 @@
++//! Local-only addition: what happens between bots and the other karts during a race.
++//!
++//! Clients never tell when they hit something. They do report how many items of each kind are on the
++//! course, though: when a count drops just after an item came close to a kart, that kart was hit.
++
++use std::collections::HashMap;
++use std::iter;
++use std::sync::Arc;
++
++use log::info;
++use rand::{Rng, RngExt};
++
++use crate::bots::{self, BLAST, Bot, GO, SPIN, TUMBLE, Track, VEL};
++use crate::crypto::PublicKey;
++use crate::formats::online::*;
++use crate::item;
++use crate::kart::Kart;
++
++const MAX_SHELL_SPEED: f32 = 150.0;
++const SHELL_SPEED: f32 = 100.0;
++/// Shells thrown backwards.
++const SLOW_SHELL_SPEED: f32 = 20.0;
++/// How long after touching a kart an item can take to disappear from the counts, in frames.
++const VANISH_FRAMES: u16 = 30;
++const STAR_FRAMES: u16 = 360;
++const STAR_RADIUS: f32 = 170.0;
++const BLAST_RADIUS: f32 = 500.0;
++/// Shells further than this from every racing line have bounced off a wall.
++const ROAD: f32 = 700.0;
++const MAX_ITEMS: usize = 64;
++/// How long bots look for a person to aim at, then for anyone, before they just throw.
++const PATIENCE: [u16; 2] = [8 * 60, 14 * 60];
++
++#[derive(Debug, Default)]
++pub struct BotRace {
++    bots: heapless::Vec<Option<Bot>, MAX_ROOM_KART_COUNT>,
++    tracks: Vec<Arc<Track>>,
++    items: Vec<Item>,
++    item_counts: HashMap<PublicKey, [u8; 16]>,
++    /// Until when each kart has a star.
++    stars: [u16; MAX_ROOM_KART_COUNT],
++    spots: [Option<Spot>; MAX_ROOM_KART_COUNT],
++}
++
++/// Where a kart is.
++#[derive(Clone, Copy, Debug)]
++struct Spot {
++    pos: [f32; 2],
++    /// Where it looks.
++    dir: [f32; 2],
++    vel: [f32; 2],
++    progress: f32,
++}
++
++/// An item on the course.
++#[derive(Debug)]
++struct Item {
++    id: ItemId,
++    owner: usize,
++    age: u16,
++    pos: [f32; 2],
++    vel: [f32; 2],
++    /// Shells start with the velocity of their owner, then slow down to this.
++    min_speed: f32,
++    /// Latest and closest encounter with each kart.
++    closest: [Option<(f32, u16)>; MAX_ROOM_KART_COUNT],
++}
++
++impl BotRace {
++    pub fn new(karts: &[Kart], tracks: Vec<Arc<Track>>, poll_karts: &mut [ServerPollKart]) -> Self {
++        let bots = (0u8..)
++            .zip(karts)
++            .map(|(i, kart)| {
++                if !bots::is_bot(kart.client_pk()) || tracks.is_empty() {
++                    return None;
++                }
++                let poll_kart = poll_karts.iter_mut().find(|kart| kart.kart_index == i)?;
++                Some(Bot::new(bots::index(kart.client_pk()), &tracks, poll_kart))
++            })
++            .collect();
++        Self { bots, tracks, ..Self::default() }
++    }
++
++    /// Moves everything by one frame.
++    pub fn update(
++        &mut self,
++        frame: u16,
++        karts: &mut [Option<ServerRaceKart>],
++        mode_index: ModeIndex,
++        item_mode: RoomOptionItemMode,
++        rng: &mut impl Rng,
++    ) {
++        if self.bots.iter().all(Option::is_none) || frame <= MIN_CLIENT_FRAME {
++            return;
++        }
++        for (bot, kart) in iter::zip(&mut self.bots, &mut *karts) {
++            if let Some(bot) = bot {
++                *kart = Some(bot.step(frame, kart.as_ref()));
++            }
++        }
++        for (spot, kart) in iter::zip(&mut self.spots, &*karts) {
++            let last = spot.map(|spot| spot.progress);
++            *spot = kart.as_ref().map(|kart| Spot::new(kart, &self.tracks[0], last));
++        }
++        for (i, kart) in karts.iter().enumerate() {
++            let events = kart.iter().flat_map(|kart| &kart.item_events);
++            for event in events.take_while(|event| event.event_frame == 0) {
++                if event.event_item_id == ItemId::Star {
++                    self.stars[i] = frame + STAR_FRAMES;
++                }
++            }
++        }
++        self.move_items(frame);
++        self.ram(frame);
++        self.throw_items(frame, karts, mode_index, item_mode, rng);
++    }
++
++    pub fn finish_time(&self, i: usize, frame: u16) -> Option<u32> {
++        Some(self.bots.get(i)?.as_ref()?.finish_time(frame))
++    }
++
++    /// Takes note of an item thrown by a kart. Unlike the events that other clients get, the item
++    /// must have a name.
++    pub fn throw(&mut self, frame: u16, i: usize, event: &ItemEvent) {
++        let id = event.event_item_id.base();
++        let backward = event.event_stick_y < 0;
++        let Some(spot) = self.spots[i] else { return };
++        let (vel, min_speed) = match id {
++            ItemId::Lightning => {
++                for (j, bot) in self.bots.iter_mut().enumerate() {
++                    if let Some(bot) = bot.as_mut().filter(|_| j != i && self.stars[j] <= frame) {
++                        bot.shrink();
++                    }
++                }
++                return;
++            }
++            ItemId::GreenShell | ItemId::BowserShell | ItemId::RedShell if backward => {
++                (scale(spot.throw(SLOW_SHELL_SPEED), -1.0), SLOW_SHELL_SPEED)
++            }
++            ItemId::GreenShell | ItemId::BowserShell | ItemId::RedShell | ItemId::YoshiEgg => {
++                (spot.throw(SHELL_SPEED), SHELL_SPEED)
++            }
++            // Where those land when thrown ahead is anyone's guess.
++            ItemId::Banana | ItemId::GiantBanana | ItemId::FakeItemBox | ItemId::Bomb
++                if event.event_stick_y <= 0 =>
++            {
++                ([0.0; 2], 0.0)
++            }
++            _ => return,
++        };
++        if self.items.len() == MAX_ITEMS {
++            self.items.remove(0);
++        }
++        self.items.push(Item {
++            id,
++            owner: i,
++            age: 0,
++            pos: [event.event_pos_x, event.event_pos_z].map(|x| f32::from(x) * 4.0),
++            vel,
++            min_speed,
++            closest: [None; MAX_ROOM_KART_COUNT],
++        });
++    }
++
++    /// Compares how many items of each kind a client sees with the last time.
++    pub fn count_items(&mut self, frame: u16, client_pk: &PublicKey, item_counts: &[u8; 16]) {
++        if self.bots.iter().all(Option::is_none) {
++            return;
++        }
++        let last = self.item_counts.insert(*client_pk, *item_counts).unwrap_or_default();
++        for (i, (last, now)) in iter::zip(last, item_counts).enumerate() {
++            for _ in *now..last {
++                self.vanish(frame, i);
++            }
++        }
++    }
++
++    /// An item of the given kind has just disappeared.
++    fn vanish(&mut self, frame: u16, kind: usize) {
++        let near = |item: &Item| {
++            let recent = item.closest.iter().enumerate().filter_map(|(i, closest)| {
++                let (distance, at) = (*closest)?;
++                (distance < item.radius() && at + VANISH_FRAMES >= frame).then_some((distance, at, i))
++            });
++            recent.min_by(|a, b| a.0.total_cmp(&b.0))
++        };
++        let items = self.items.iter().enumerate().filter(|(_, item)| item.id as usize == kind);
++        let mut hits: Vec<_> = items.filter_map(|(j, item)| Some((j, near(item)?))).collect();
++        hits.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
++        // Stopping for no reason is worse than going on.
++        if hits.iter().any(|hit| hit.1.2 != hits[0].1.2) {
++            info!("unclear who got hit at {frame}");
++            return;
++        }
++        let hit = hits.first().copied();
++        let Some((j, (distance, at, i))) = hit else { return };
++        let item = self.items.remove(j);
++        info!("{:?} of {} hits {i} at {at} ({distance:.0}), seen at {frame}", item.id, item.owner);
++        let blast = item.id == ItemId::Bomb;
++        let hit = match item.id {
++            _ if blast => &BLAST,
++            ItemId::Banana | ItemId::GiantBanana => &SPIN,
++            _ => &TUMBLE,
++        };
++        let Some(center) = self.spots[i].map(|spot| spot.pos) else { return };
++        for (j, bot) in self.bots.iter_mut().enumerate() {
++            let Some(bot) = bot.as_mut().filter(|_| self.stars[j] <= frame) else { continue };
++            let pos = self.spots[j].map_or(center, |spot| spot.pos);
++            if j == i || blast && length(sub(pos, center)) < BLAST_RADIUS {
++                bot.crash(hit, at);
++            }
++        }
++    }
++
++    fn move_items(&mut self, frame: u16) {
++        let (spots, tracks) = (&self.spots, &self.tracks);
++        self.items.retain_mut(|item| {
++            item.age += 1;
++            let speed = length(item.vel);
++            let homing = matches!(item.id, ItemId::RedShell | ItemId::YoshiEgg)
++                && item.min_speed == SHELL_SPEED;
++            let mut dir = item.vel;
++            if homing {
++                let owner = spots[item.owner].map_or(0.0, |owner| owner.progress);
++                let targets = spots.iter().flatten().filter_map(|spot| {
++                    let to = sub(spot.pos, item.pos);
++                    let distance = length(to);
++                    let seen = distance < 250.0
++                        || distance < 3000.0 && dot(to, item.vel) > 0.5 * distance * speed;
++                    (seen && spot.progress > owner).then_some(to)
++                });
++                dir = targets
++                    .min_by(|a, b| length(*a).total_cmp(&length(*b)))
++                    .unwrap_or_else(|| sub(tracks[0].ahead(item.pos), item.pos));
++            }
++            if speed > 0.0 {
++                let speed = (speed * 0.99).max(item.min_speed);
++                item.vel = scale(dir, speed / length(dir).max(1.0));
++            }
++            item.pos = [item.pos[0] + item.vel[0], item.pos[1] + item.vel[1]];
++
++            for (i, spot) in spots.iter().enumerate() {
++                // Everyone gets away from their own items first.
++                let Some(spot) = spot.filter(|_| i != item.owner || item.age > 60) else { continue };
++                let distance = length(sub(spot.pos, item.pos));
++                let closest = &mut item.closest[i];
++                if closest.is_none_or(|last| distance < last.0 || last.1 + VANISH_FRAMES < frame) {
++                    *closest = Some((distance, frame));
++                }
++            }
++            let on_road = || tracks.iter().any(|track| track.distance(item.pos) < ROAD);
++            speed == 0.0 || if homing { item.age < 240 } else { item.age % 8 != 0 || on_road() }
++        });
++    }
++
++    /// Karts with a star hit those they touch.
++    fn ram(&mut self, frame: u16) {
++        for (i, star) in self.stars.iter().enumerate().filter(|(_, star)| **star > frame) {
++            let Some(from) = self.spots[i] else { continue };
++            for (j, bot) in self.bots.iter_mut().enumerate() {
++                let Some((bot, spot)) = bot.as_mut().zip(self.spots[j]) else { continue };
++                let near = length(sub(spot.pos, from.pos)) < STAR_RADIUS;
++                if i != j && near && self.stars[j] <= frame && bot.crash(&BLAST, frame) {
++                    info!("star of {i} hits {j} at {frame}, {} frames left", star - frame);
++                }
++            }
++        }
++    }
++
++    fn throw_items(
++        &mut self,
++        frame: u16,
++        karts: &mut [Option<ServerRaceKart>],
++        mode_index: ModeIndex,
++        item_mode: RoomOptionItemMode,
++        rng: &mut impl Rng,
++    ) {
++        if item_mode == RoomOptionItemMode::None || !bots::throw_items() {
++            return;
++        }
++        let mut item_counts = [0; 16];
++        for counts in self.item_counts.values() {
++            item_counts = std::array::from_fn(|i| counts[i].max(item_counts[i]));
++        }
++        for i in 0..self.bots.len() {
++            let Some((bot, spot)) = self.bots[i].as_mut().zip(self.spots[i]) else { continue };
++            let Some((item_id, since)) = bot.item else {
++                // Not everyone at the same time.
++                let due = *bot
++                    .item_frame
++                    .get_or_insert_with(|| GO as u16 + rng.random_range(8 * 60..22 * 60));
++                if frame >= due {
++                    let ranks = self.spots.iter().flatten();
++                    let rank = ranks.filter(|other| other.progress > spot.progress).count() as u8;
++                    let driver = usize::from(karts[i].as_ref().is_some_and(|kart| kart.driver != 0));
++                    let characters = bot.character_ids();
++                    // Same odds as people, but only for things to throw.
++                    let item_id = iter::repeat_with(|| {
++                        let item_id = item::choose(
++                            karts.len(),
++                            mode_index,
++                            item_mode,
++                            characters[driver ^ 1],
++                            characters[driver],
++                            rank,
++                            ItemId::None,
++                            item_counts,
++                            false,
++                            rng,
++                        );
++                        match item_id {
++                            ItemId::TripleGreenShells => ItemId::GreenShell,
++                            ItemId::TripleRedShells => ItemId::RedShell,
++                            _ => item_id,
++                        }
++                    })
++                    .take(20)
++                    .find(|item_id| {
++                        matches!(
++                            item_id,
++                            ItemId::GreenShell
++                                | ItemId::RedShell
++                                | ItemId::BowserShell
++                                | ItemId::Banana
++                                | ItemId::GiantBanana
++                                | ItemId::FakeItemBox
++                        )
++                    });
++                    bot.item = item_id.map(|item_id| (item_id, frame));
++                    bot.item_frame = Some(frame + rng.random_range(12 * 60..22 * 60));
++                }
++                continue;
++            };
++            if !bot.can_throw() {
++                continue;
++            }
++            let Some(stick_y) = self.aim(i, item_id, frame - since) else { continue };
++            let Some(kart) = karts[i].as_mut().filter(|kart| kart.item_event_counter < u8::MAX) else {
++                continue;
++            };
++            let shell = matches!(item_id, ItemId::GreenShell | ItemId::BowserShell | ItemId::RedShell);
++            let offset = if shell && stick_y >= 0 { -75.0 } else { -170.0 };
++            let event = ItemEvent {
++                event_frame: 0,
++                event_stick_y: stick_y,
++                event_item_id: item_id,
++                event_pos_x: ((spot.pos[0] + offset * spot.dir[0]) / 4.0) as i16,
++                event_pos_z: ((spot.pos[1] + offset * spot.dir[1]) / 4.0) as i16,
++            };
++            if kart.item_events.insert(0, event.clone()).is_err() {
++                continue;
++            }
++            kart.item_event_counter += 1;
++            let bot = self.bots[i].as_mut().unwrap();
++            bot.item = None;
++            let wait = rng.random_range(12 * 60..22 * 60);
++            bot.item_frame = Some(frame + wait);
++            info!("bot {i} throws {item_id:?} {stick_y} at {frame}");
++            self.throw(frame, i, &event);
++        }
++    }
++
++    /// Which way to throw an item, if this is a good time.
++    fn aim(&self, i: usize, item_id: ItemId, waited: u16) -> Option<i8> {
++        let me = self.spots[i]?;
++        let line = me.throw(SHELL_SPEED);
++        let others = self.spots.iter().enumerate().filter_map(|(j, spot)| {
++            let spot = (*spot)?;
++            let human = self.bots.get(j)?.is_none();
++            let to = sub(spot.pos, me.pos);
++            let distance = length(to);
++            let cos = dot(to, line) / (distance * length(line)).max(1.0);
++            let wanted = j != i && spot.progress < FINISHED && (human || waited > PATIENCE[0]);
++            wanted.then_some((distance, cos, spot.progress > me.progress))
++        });
++        let mut others = others.map(|(distance, cos, ahead)| match item_id {
++            ItemId::GreenShell | ItemId::BowserShell => {
++                if (300.0..2500.0).contains(&distance) && cos > 0.99 {
++                    Some(MAX_STICK_Y)
++                } else if (200.0..1500.0).contains(&distance) && cos < -0.98 {
++                    Some(MIN_STICK_Y)
++                } else {
++                    None
++                }
++            }
++            ItemId::RedShell => (ahead && distance < 4000.0 && cos > 0.7).then_some(MAX_STICK_Y),
++            _ => ((200.0..2500.0).contains(&distance) && cos < -0.8).then_some(MIN_STICK_Y),
++        });
++        let straight = match item_id {
++            ItemId::GreenShell | ItemId::BowserShell | ItemId::RedShell => MAX_STICK_Y,
++            _ => MIN_STICK_Y,
++        };
++        others.find_map(|x| x).or((waited > PATIENCE[1]).then_some(straight))
++    }
++}
++
++/// Progress of those who are done.
++const FINISHED: f32 = 1e6;
++
++impl Spot {
++    fn new(kart: &ServerRaceKart, track: &Track, last: Option<f32>) -> Self {
++        let pos = [kart.pos_x, kart.pos_z].map(bots::pos);
++        let (sin, cos) = bots::angle(kart.angle).sin_cos();
++        let progress = if kart.lap == 0 {
++            2.0 * FINISHED - (kart.time / 1000) as f32
++        } else {
++            track.progress(pos, kart.lap, last)
++        };
++        let vel = [kart.vel_x, kart.vel_z].map(|x| f32::from(x) / 32.0 * VEL);
++        Self { pos, dir: [sin, cos], vel, progress }
++    }
++
++    /// Velocity of a shell thrown ahead.
++    fn throw(&self, speed: f32) -> [f32; 2] {
++        let vel: [_; 2] = std::array::from_fn(|i| self.dir[i] * speed + self.vel[i]);
++        scale(vel, (MAX_SHELL_SPEED / length(vel).max(1.0)).min(1.0))
++    }
++}
++
++impl Item {
++    /// Generous, as clients confirm that something was hit.
++    const fn radius(&self) -> f32 {
++        match self.id {
++            ItemId::BowserShell | ItemId::Bomb => 550.0,
++            ItemId::GiantBanana => 400.0,
++            _ => 300.0,
++        }
++    }
++}
++
++fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
++    [a[0] - b[0], a[1] - b[1]]
++}
++
++fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
++    a[0] * b[0] + a[1] * b[1]
++}
++
++fn length(a: [f32; 2]) -> f32 {
++    a[0].hypot(a[1])
++}
++
++fn scale(a: [f32; 2], x: f32) -> [f32; 2] {
++    a.map(|a| a * x)
++}
++
++#[cfg(test)]
++mod tests {
++    use rand::SeedableRng;
++
++    use super::*;
++    use crate::crypto::ChaCha20Rng;
++
++    /// `BOTS_DIR=dir cargo test bot`: a person follows a bot and throws a shell at it.
++    #[test]
++    fn bots_stop_when_hit() {
++        let Some(tracks) = bots::test_tracks() else { return };
++        let modes = [RoomOptionItemMode::None, RoomOptionItemMode::Recommended];
++        for (tracks, items) in tracks.iter().flat_map(|tracks| modes.map(|items| (tracks, items))) {
++            let mut rng = ChaCha20Rng::seed_from_u64(0);
++            let pk = [1; 32];
++            let person = Kart::new(pk, b'P'.into(), heapless::Vec::new().into(), heapless::Vec::new());
++            let room: Vec<_> = (0..6).map(bots::kart).chain([person]).collect();
++            let mut poll_karts: Vec<_> = (0..7)
++                .map(|i| ServerPollKart {
++                    start_index: i,
++                    kart_index: i,
++                    character_ids: [CharacterId::Mario; 2],
++                    kart_id: KartId::Mario,
++                    swapped: 0,
++                    course_index: 0,
++                })
++                .collect();
++            let mut race = BotRace::new(&room, tracks.clone(), &mut poll_karts);
++            let mut karts: Vec<Option<ServerRaceKart>> = vec![None; 7];
++            let mut past: Vec<ServerRaceKart> = vec![];
++            let (mut hit, mut thrown, mut gone, mut events) = (None, 0, 0, 0);
++            let mut counts = [0; 16];
++            for frame in MIN_CLIENT_FRAME + 1..12000 {
++                race.update(frame, &mut karts, ModeIndex::Versus, items, &mut rng);
++                past.push(karts[0].clone().unwrap());
++                karts[6] = past.len().checked_sub(16).map(|i| past[i].clone());
++                let me = past.last().unwrap();
++                let speed = length([me.vel_x, me.vel_z].map(|x| f32::from(x) / 32.0 * VEL));
++                if items == modes[0] && thrown == 0 && race.stars[0] < frame && frame > 1500 && speed > 55.0 && race.bots[0].as_ref().unwrap().can_throw() {
++                    let me = race.spots[6].unwrap();
++                    let line = me.throw(SHELL_SPEED);
++                    let to = sub(race.spots[0].unwrap().pos, me.pos);
++                    if dot(line, to) > 0.998 * length(line) * length(to) {
++                        thrown = frame;
++                        let event = ItemEvent {
++                            event_frame: 0,
++                            event_stick_y: 0,
++                            event_item_id: ItemId::GreenShell,
++                            event_pos_x: (me.pos[0] / 4.0) as i16,
++                            event_pos_z: (me.pos[1] / 4.0) as i16,
++                        };
++                        race.throw(frame, 6, &event);
++                        counts[0] = 1;
++                        race.count_items(frame, &pk, &counts);
++                    }
++                }
++                let shell = race.items.iter().find(|item| item.owner == 6);
++                let touch = |shell: &Item| shell.closest[0].is_some_and(|x| x.0 < 120.0);
++                if gone == 0 && shell.is_some_and(touch) {
++                    gone = frame + 10;
++                }
++                if gone == 0 && thrown != 0 && frame > thrown + 60 {
++                    // Missed, it is gone for good.
++                    race.items.retain(|item| item.owner != 6);
++                    race.item_counts.clear();
++                    thrown = 0;
++                }
++                if gone == frame {
++                    counts[0] = 0;
++                    race.count_items(frame, &pk, &counts);
++                    if race.bots[0].as_ref().unwrap().is_crashed() {
++                        hit = Some(frame);
++                    } else {
++                        // Someone else was closer.
++                        (thrown, gone) = (0, 0);
++                    }
++                }
++                if let Some(hit) = hit {
++                    match frame - hit {
++                        55..80 => assert!(speed < 10.0, "still moving: {speed}"),
++                        250..260 => assert!(speed > 25.0, "still stopped: {speed}"),
++                        _ => (),
++                    }
++                }
++                for kart in karts[..6].iter_mut().flatten() {
++                    let shell = |id| matches!(id, ItemId::GreenShell | ItemId::RedShell);
++                    let new = kart.item_events.iter().filter(|event| event.event_frame == 0);
++                    events += new.filter(|event| shell(event.event_item_id)).count();
++                    kart.item_events.retain_mut(|event| {
++                        event.event_frame += 1;
++                        event.event_frame < MAX_KART_INPUT_COUNT as u8
++                    });
++                }
++            }
++            println!("{items:?}: thrown at {thrown}, hit at {hit:?}, {events} shells thrown by bots");
++            assert!(if items == modes[0] { hit.is_some() && events == 0 } else { events > 3 });
++        }
++    }
++}
+diff --git a/server/src/bots.rs b/server/src/bots.rs
+new file mode 100644
+index 0000000..fb046df
+--- /dev/null
++++ b/server/src/bots.rs
+@@ -0,0 +1,809 @@
++//! Local-only addition: CPU karts for worldwide Versus FFA rooms.
++//!
++//! A bot replays a kart recorded in a `.gkr` replay, re-timed by a per-bot speed and shifted to its
++//! own grid slot. Clients simulate remote karts from the inputs, so this is all they need.
++
++use std::collections::{HashMap, HashSet};
++use std::f32::consts::PI;
++use std::fs;
++use std::ops::Range;
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
++use std::sync::{Arc, LazyLock, RwLock};
++use std::time::Duration;
++
++use anyhow::{Result, anyhow};
++use heapless::LinearMap;
++use log::{info, warn};
++
++use crate::crypto::PublicKey;
++use crate::formats::online::*;
++use crate::kart::Kart;
++use crate::player::Player;
++
++/// Client frame at which karts are released.
++pub const GO: f32 = 770.0;
++/// Distance travelled in one frame for a reported velocity of 1.
++pub const VEL: f32 = 0.313;
++/// How much further mushrooms take a kart for the same velocity, and for how many frames.
++const MUSHROOM: f32 = 1.2776;
++const MUSHROOM_FRAMES: f32 = 75.0;
++/// Nobody goes faster than this without a boost.
++const TOP_SPEED: f32 = 80.0;
++/// Clients keep accelerating a bit between two updates, tell them to go slower by that much.
++const THRUST: f32 = 0.38;
++/// Milliseconds per frame.
++const FRAME_TIME: f32 = 1001.0 / 60.0;
++/// Starting grid relative to the start point (right, forward), from `RaceMgr::getStartPoint`.
++const GRID: [[f32; 2]; 8] = [
++    [600.0, 250.0],
++    [267.0, 0.0],
++    [-67.0, -250.0],
++    [-400.0, -500.0],
++    [450.0, -600.0],
++    [117.0, -850.0],
++    [-217.0, -1100.0],
++    [-550.0, -1350.0],
++];
++/// Relative speed and sideways shift, one per bot, to tell apart bots that share a recording.
++const STYLES: [(f32, f32); 7] =
++    [(1.0, 0.0), (0.985, 70.0), (0.97, -70.0), (0.955, 40.0), (0.94, -40.0), (0.925, 90.0), (0.91, -90.0)];
++/// Anything longer than this in one frame is a respawn, not driving.
++const MAX_STEP: f32 = 300.0;
++const PK_PREFIX: [u8; 8] = *b"LAN-BOT\0";
++
++type TrackKey = ([u8; 32], u8);
++
++static COUNT: AtomicUsize = AtomicUsize::new(0);
++/// Percentage of the recorded speed.
++static SPEED: AtomicUsize = AtomicUsize::new(100);
++/// Whether bots throw items at the others.
++static ITEMS: AtomicBool = AtomicBool::new(false);
++static TRACKS: LazyLock<RwLock<HashMap<TrackKey, Vec<Arc<Track>>>>> = LazyLock::new(RwLock::default);
++
++#[derive(Clone, Copy, Debug)]
++struct Sample {
++    frame: f32,
++    pos: [f32; 3],
++    /// Distance per frame, without mushrooms.
++    vel: [f32; 2],
++    angle: f32,
++    input: u16,
++    driver: u8,
++}
++
++#[derive(Debug)]
++pub struct Track {
++    samples: Vec<Sample>,
++    /// Frame at which each lap was completed.
++    laps: Vec<f32>,
++    /// Mushrooms and stars, which come with the recorded speed.
++    boosts: Vec<(f32, ItemId)>,
++    right: [f32; 2],
++    forward: [f32; 2],
++    slot: [f32; 2],
++    /// Weight and acceleration matter, as clients simulate the bots.
++    character_ids: [CharacterId; 2],
++    kart_id: KartId,
++    swapped: u8,
++}
++
++pub fn count() -> usize {
++    COUNT.load(Ordering::Relaxed)
++}
++
++pub fn throw_items() -> bool {
++    ITEMS.load(Ordering::Relaxed)
++}
++
++pub fn is_bot(pk: &PublicKey) -> bool {
++    pk.starts_with(&PK_PREFIX)
++}
++
++pub fn index(pk: &PublicKey) -> usize {
++    pk[8] as usize
++}
++
++pub fn has_track(pack_hash: &[u8; 32], course_index: u8) -> bool {
++    TRACKS.read().unwrap().contains_key(&(*pack_hash, course_index))
++}
++
++pub fn tracks(pack_hash: &[u8; 32], course_index: u8) -> Vec<Arc<Track>> {
++    TRACKS.read().unwrap().get(&(*pack_hash, course_index)).cloned().unwrap_or_default()
++}
++
++pub fn kart(index: usize) -> Kart {
++    let mut pk = [0; 32];
++    pk[..8].copy_from_slice(&PK_PREFIX);
++    pk[8] = index as u8;
++    let player = Player {
++        profile: 0,
++        index: 0,
++        name: [b'B', b'O', b'1' + index as u8].try_into().unwrap(),
++        mmrs: LinearMap::new(),
++        match_count: 0,
++        play_time: Duration::ZERO,
++    };
++    Kart::new(pk, b'P'.into(), heapless::Vec::from(*b"Bot").into(), heapless::Vec::from([player]))
++}
++
++/// Loads every replay and keeps looking for new ones, so each race played teaches a course.
++pub fn spawn(count: usize, speed: usize, items: bool, dirs: Vec<PathBuf>) {
++    ITEMS.store(items, Ordering::Relaxed);
++    SPEED.store(speed.clamp(50, 110), Ordering::Relaxed);
++    COUNT.store(count.min(STYLES.len()), Ordering::Relaxed);
++    if count == 0 {
++        return;
++    }
++    std::thread::spawn(move || {
++        let mut seen = HashSet::new();
++        loop {
++            for dir in &dirs {
++                scan(dir, &mut seen);
++            }
++            std::thread::sleep(Duration::from_secs(5));
++        }
++    });
++}
++
++fn scan(dir: &Path, seen: &mut HashSet<PathBuf>) {
++    let Ok(entries) = fs::read_dir(dir) else { return };
++    for path in entries.flatten().map(|entry| entry.path()) {
++        if path.extension().is_none_or(|ext| ext != "gkr") || !seen.insert(path.clone()) {
++            continue;
++        }
++        match load(&path) {
++            Ok((key, new)) if !new.is_empty() => {
++                info!("Bots: course {} learned from {} ({} karts)", key.1, path.display(), new.len());
++                let mut tracks = TRACKS.write().unwrap();
++                let tracks = tracks.entry(key).or_default();
++                tracks.extend(new);
++                tracks.sort_by_key(|track| (track.respawns(), track.laps.last().map(|lap| *lap as u32)));
++                tracks.truncate(STYLES.len());
++            }
++            Ok(_) => (),
++            Err(e) => warn!("Bots: {} skipped: {e}", path.display()),
++        }
++    }
++}
++
++fn load(path: &Path) -> Result<(TrackKey, Vec<Arc<Track>>)> {
++    let bad = |()| anyhow!("invalid replay");
++    let buf = fs::read(path)?;
++    let (replay, rest) = Replay::read(&buf).map_err(bad)?;
++    anyhow::ensure!(replay.magic == REPLAY_MAGIC && replay.replay_version == REPLAY_VERSION);
++    let (race, rest) = ReplayRace::read(rest).map_err(bad)?;
++    let key = (race.pack_hash, race.course_index);
++    if race.frame_rate != FrameRate::SixtyHz || race.mode_index != ModeIndex::Versus {
++        return Ok((key, vec![]));
++    }
++    let bots: Vec<bool> = race
++        .clients
++        .iter()
++        .flat_map(|client| client.teams.iter().map(|_| is_bot(&client.pk)))
++        .collect();
++
++    let (data, _) =
++        yazi::decompress(rest, yazi::Format::Raw).map_err(|e| anyhow!("decompression: {e:?}"))?;
++    let mut data = &data[..];
++    let mut poll_karts: [Option<ServerPollKart>; MAX_ROOM_KART_COUNT] = Default::default();
++    let mut karts: [Vec<ServerRaceKart>; MAX_ROOM_KART_COUNT] = Default::default();
++    while !data.is_empty() {
++        let (state, rest) = ServerState::read(data).map_err(bad)?;
++        data = rest;
++        match state {
++            ServerState::Poll(ServerStatePoll { server_poll_state: ServerPollState::Ready(poll) }) => {
++                for kart in poll.karts {
++                    let i = kart.kart_index as usize;
++                    poll_karts[i] = Some(kart);
++                }
++            }
++            ServerState::Race(race) => {
++                data = ReplayState::read(data).map_err(bad)?.1;
++                let ServerRaceState::Main(main) = race.server_race_state else { continue };
++                let present = (0..karts.len()).filter(|i| main.kart_flags & 1 << i != 0);
++                for (i, kart) in present.zip(main.karts) {
++                    if karts[i].last().is_none_or(|last| kart.kart_frame > last.kart_frame) {
++                        karts[i].push(kart);
++                    }
++                }
++            }
++            _ => (),
++        }
++    }
++
++    let slot = |i: usize| Some(GRID[poll_karts[i].as_ref()?.start_index as usize]);
++    // The heading gives the grid axes; a second kart tells whether the course mirrors the grid.
++    let start = |i: usize| {
++        let kart = karts[i].iter().find(|kart| f32::from(kart.kart_frame) < GO - 60.0)?;
++        Some((slot(i)?, [pos(kart.pos_x), pos(kart.pos_z)], angle(kart.angle)))
++    };
++    let mut starts = (0..karts.len()).filter_map(start);
++    let (Some((s0, p0, heading)), Some((s1, p1, _))) = (starts.next(), starts.next()) else {
++        anyhow::bail!("no starting grid");
++    };
++    let forward = [heading.sin(), heading.cos()];
++    let side = [forward[1], -forward[0]];
++    let mirror =
++        ((p1[0] - p0[0]) * side[0] + (p1[1] - p0[1]) * side[1]).signum() * (s1[0] - s0[0]).signum();
++    let right = side.map(|x| x * mirror);
++
++    let tracks = (0..karts.len())
++        .filter(|i| !bots.get(*i).copied().unwrap_or(true))
++        .filter_map(|i| Track::new(&karts[i], poll_karts[i].as_ref()?, right, forward))
++        .map(Arc::new)
++        .collect();
++    Ok((key, tracks))
++}
++
++/// Which recording a bot follows, and how.
++#[derive(Clone, Copy, Debug)]
++pub struct Style {
++    speed: f32,
++    shift: f32,
++}
++
++pub fn style(bot: usize, track_count: usize) -> (usize, Style) {
++    let base = SPEED.load(Ordering::Relaxed) as f32 / 100.0;
++    let (speed, shift) = if bot < track_count { (1.0, 0.0) } else { STYLES[bot] };
++    (bot % track_count, Style { speed: base * speed, shift })
++}
++
++impl Track {
++    fn new(
++        karts: &[ServerRaceKart],
++        poll_kart: &ServerPollKart,
++        right: [f32; 2],
++        forward: [f32; 2],
++    ) -> Option<Self> {
++        let mut samples: Vec<Sample> = vec![];
++        let mut laps = vec![];
++        let mut boosts = vec![];
++        let mut item_event_counter = 0;
++        let mut item_id = ItemId::None;
++        for (i, kart) in karts.iter().enumerate() {
++            let frame = f32::from(kart.kart_frame);
++            let vel = [kart.vel_x, kart.vel_z].map(|vel| (f32::from(vel) + 0.5) / 32.0 * VEL);
++            let mut pos = kart_pos(kart);
++            // Positions are rounded to 4 units, which is a lot next to a step of 40: the velocity
++            // tells where the kart was in between, otherwise bots shake.
++            if let Some(last) = samples.last() {
++                let scale = if mushroom(&karts[i.saturating_sub(5)..=i]) { MUSHROOM } else { 1.0 };
++                for (i, vel) in [(0, vel[0]), (2, vel[1])] {
++                    let step = vel * scale * (frame - last.frame);
++                    pos[i] = (last.pos[i] + step).clamp(pos[i] - 2.0, pos[i] + 2.0);
++                }
++            }
++            samples.push(Sample {
++                frame,
++                pos,
++                vel,
++                angle: angle(kart.angle),
++                // Items and pausing stay under the control of the bot.
++                input: *kart.inputs.first()? & !(1 << 2 | 1 << 3 | 1 << 6 | 1 << 7),
++                driver: kart.driver,
++            });
++            let count = kart.item_event_counter.saturating_sub(item_event_counter);
++            item_event_counter = kart.item_event_counter;
++            for event in kart.item_events.iter().take(count.into()).rev() {
++                // Further uses of the same item come without a name.
++                if event.event_item_id != ItemId::None {
++                    item_id = event.event_item_id;
++                }
++                if is_boost(item_id) {
++                    boosts.push((frame, event.event_item_id));
++                }
++            }
++            let completed = if kart.lap == 0 { usize::MAX } else { kart.lap as usize - 1 };
++            if completed > laps.len() {
++                laps.push(frame);
++                if kart.lap == 0 {
++                    break;
++                }
++            }
++        }
++        // Unfinished races cannot be replayed.
++        let finished = karts.iter().any(|kart| kart.lap == 0) && laps.len() >= 2;
++        let mut track = Self {
++            samples,
++            laps,
++            boosts,
++            right,
++            forward,
++            slot: GRID[poll_kart.start_index as usize],
++            character_ids: poll_kart.character_ids,
++            kart_id: poll_kart.kart_id,
++            swapped: poll_kart.swapped,
++        };
++        if !finished {
++            return None;
++        }
++        // Neither can those that the server ended.
++        let [.., a, b] = track.laps[..] else { return None };
++        if distance(&track.sample(a), &track.sample(b)) > 3000.0 {
++            return None;
++        }
++        track.skip_crashes();
++        Some(track)
++    }
++
++    /// Nothing hits the bots where the recorded karts were hit, so they drive through at full speed.
++    fn skip_crashes(&mut self) {
++        let mut i = 0;
++        while i + 60 < self.samples.len() {
++            let speed = self.samples[i].speed();
++            let crash = speed > 45.0
++                && self.samples[i].frame > GO
++                && self.samples[i + 18..i + 45].iter().all(|sample| sample.speed() < 0.4 * speed);
++            let end = self.samples[i..]
++                .iter()
++                .take(500)
++                .skip(60)
++                .position(|sample| sample.speed() > 0.8 * speed)
++                .map(|end| i + 60 + end);
++            let Some(end) = end.filter(|end| {
++                crash && !self.samples[i..=*end].array_windows().any(|[a, b]| is_respawn(a, b))
++            }) else {
++                i += 1;
++                continue;
++            };
++
++            // Bombs send karts up in the air: go straight to where they stop.
++            let stop = self.samples[i..end].iter().rposition(|sample| sample.speed() < 0.3 * speed);
++            let mut path = vec![self.samples[i]];
++            for sample in &self.samples[i + stop.unwrap_or(1)..=end] {
++                let last = path[path.len() - 1];
++                let length = distance(&last, sample);
++                if length < speed && sample.frame < self.samples[end].frame {
++                    continue;
++                }
++                let dir = [0, 2].map(|i| (sample.pos[i] - last.pos[i]) / length.max(1.0));
++                path.push(Sample {
++                    frame: last.frame + length / speed,
++                    vel: dir.map(|x| x * speed),
++                    angle: dir[0].atan2(dir[1]),
++                    input: 1,
++                    ..*sample
++                });
++            }
++            let (from, to) = (self.samples[i].frame, self.samples[end].frame);
++            let now = path[path.len() - 1].frame;
++            let map = |frame: f32| {
++                if frame > to { frame - to + now } else { frame.min(from + (frame - from).max(0.0) * (now - from) / (to - from)) }
++            };
++            self.laps.iter_mut().for_each(|lap| *lap = map(*lap));
++            self.boosts.retain(|(frame, _)| *frame <= from || *frame > to);
++            self.boosts.iter_mut().for_each(|(frame, _)| *frame = map(*frame));
++            self.samples[end + 1..].iter_mut().for_each(|sample| sample.frame = map(sample.frame));
++            i += path.len();
++            self.samples.splice(i - path.len()..=end, path);
++        }
++    }
++
++    /// Speed without boosts for the whole race to go at the given one.
++    fn cruise(&self, speed: f32) -> f32 {
++        let total = self.laps[self.laps.len() - 1] - GO;
++        let is_boost = |sample: &Sample| {
++            let mushroom = |(at, id): &(f32, ItemId)| {
++                *id != ItemId::Star && (0.0..MUSHROOM_FRAMES).contains(&(sample.frame - at))
++            };
++            sample.speed() > TOP_SPEED || self.boosts.iter().any(mushroom)
++        };
++        let pairs = self.samples.array_windows().filter(|[a, _]| is_boost(a));
++        let boost: f32 = pairs.map(|[a, b]| b.frame - a.frame).sum::<f32>().min(0.8 * total);
++        ((total - boost) / (total / speed - boost)).clamp(0.5, 1.1)
++    }
++
++    fn respawns(&self) -> usize {
++        self.samples.array_windows().filter(|[a, b]| is_respawn(a, b)).count()
++    }
++
++    fn sample(&self, frame: f32) -> Sample {
++        let i = self.samples.partition_point(|sample| sample.frame <= frame);
++        let Some(b) = self.samples.get(i) else { return *self.samples.last().unwrap() };
++        let Some(a) = i.checked_sub(1).map(|i| &self.samples[i]) else { return *b };
++        if is_respawn(a, b) {
++            return *a;
++        }
++        let t = (frame - a.frame) / (b.frame - a.frame);
++        Sample {
++            pos: std::array::from_fn(|i| a.pos[i] + t * (b.pos[i] - a.pos[i])),
++            vel: std::array::from_fn(|i| a.vel[i] + t * (b.vel[i] - a.vel[i])),
++            angle: a.angle + t * wrap(b.angle - a.angle),
++            ..*a
++        }
++    }
++
++    fn nearest(samples: &[Sample], pos: [f32; 2]) -> Option<(f32, usize)> {
++        const STRIDE: usize = 8;
++        let distance = |i: usize| (samples[i].pos[0] - pos[0]).hypot(samples[i].pos[2] - pos[1]);
++        let closest = |a: &usize, b: &usize| distance(*a).total_cmp(&distance(*b));
++        let i = (0..samples.len()).step_by(STRIDE).min_by(closest)?;
++        let around = i.saturating_sub(STRIDE)..(i + STRIDE).min(samples.len());
++        around.min_by(closest).map(|i| (distance(i), i))
++    }
++
++    /// Distance to the recorded line.
++    pub fn distance(&self, pos: [f32; 2]) -> f32 {
++        Self::nearest(&self.samples, pos).map_or(f32::MAX, |x| x.0)
++    }
++
++    /// Where the recorded kart was going from there.
++    pub fn ahead(&self, pos: [f32; 2]) -> [f32; 2] {
++        let i = Self::nearest(&self.samples, pos).map_or(0, |x| x.1);
++        let sample = self.samples[(i + 15).min(self.samples.len() - 1)];
++        [sample.pos[0], sample.pos[2]]
++    }
++
++    /// Frame at which the recorded kart was there, not far from the last answer: courses cross
++    /// themselves.
++    pub fn progress(&self, pos: [f32; 2], lap: u8, last: Option<f32>) -> f32 {
++        let lap = (lap as usize).clamp(1, self.laps.len());
++        let index = |frame: f32| self.samples.partition_point(|sample| sample.frame < frame);
++        let near = |range: Range<usize>| {
++            Self::nearest(&self.samples[range.clone()], pos).map(|x| (x.0, range.start + x.1))
++        };
++        let last = last.map_or(GO, |last| last);
++        let start = if lap == 1 { 0 } else { index(self.laps[lap - 2]) };
++        let whole = start..index(self.laps[lap - 1]);
++        near(index(last - 120.0)..index(last + 120.0))
++            .filter(|x| x.0 < 1500.0)
++            .or_else(|| near(whole))
++            .map_or(last, |x| self.samples[x.1].frame)
++    }
++
++    /// Position on the recorded line; past the finish, it keeps lapping using the last lap.
++    fn line(&self, frame: f32) -> Sample {
++        let end = self.laps[self.laps.len() - 1];
++        let start = self.laps[self.laps.len() - 2];
++        if frame < end {
++            return self.sample(frame);
++        }
++        let elapsed = (frame - end) % (end - start);
++        let mut sample = self.sample(start + elapsed);
++        let fade = 1.0 - (elapsed / 120.0).min(1.0);
++        let (from, to) = (self.sample(end), self.sample(start));
++        for i in 0..3 {
++            sample.pos[i] += fade * (from.pos[i] - to.pos[i]);
++        }
++        sample
++    }
++
++}
++
++/// A bot during one race.
++#[derive(Debug)]
++pub struct Bot {
++    track: Arc<Track>,
++    style: Style,
++    grid: [f32; 2],
++    /// Frame reached in the recording.
++    at: f32,
++    laps: usize,
++    time: u32,
++    boosts: usize,
++    /// Until when a mushroom sets the pace.
++    mushroom: f32,
++    /// Speed compared with the recording, now and without boosts.
++    rate: f32,
++    cruise: f32,
++    /// Last frame driven, and progress in the ones before.
++    frame: u16,
++    trail: [f32; TRAIL],
++    /// Latest hit and when it happened.
++    hit: Option<(&'static Hit, u16)>,
++    /// What it holds and since when.
++    pub item: Option<(ItemId, u16)>,
++    /// When it gets the next item.
++    pub item_frame: Option<u16>,
++}
++
++const TRAIL: usize = 64;
++
++/// What a hit does. Speeds are those of the karts hit in recorded races.
++#[derive(Debug)]
++pub struct Hit {
++    /// Speed compared with the usual one, by frames since the hit.
++    rates: &'static [(u16, f32)],
++    /// How long nobody holds the controller.
++    stunned: u16,
++}
++
++/// Shells send karts rolling, then they stop.
++pub static TUMBLE: Hit = Hit {
++    rates: &[(0, 1.0), (20, 0.9), (38, 0.75), (56, 0.1), (100, 0.05), (125, 0.45), (160, 0.7), (240, 1.0)],
++    stunned: 95,
++};
++/// Bombs and stars stop them at once.
++pub static BLAST: Hit = Hit {
++    rates: &[(0, 1.0), (6, 0.07), (110, 0.03), (150, 0.5), (240, 1.0)],
++    stunned: 105,
++};
++/// Bananas make them slide.
++pub static SPIN: Hit = Hit {
++    rates: &[(0, 1.0), (12, 0.78), (30, 0.66), (50, 0.57), (78, 0.45), (90, 0.45), (180, 1.0)],
++    stunned: 78,
++};
++/// Lightning.
++static SHRINK: Hit = Hit {
++    rates: &[(15, 1.0), (90, 0.53), (190, 0.73), (540, 0.73), (620, 1.0)],
++    stunned: 0,
++};
++
++impl Hit {
++    fn rate(&self, frame: u16) -> f32 {
++        let i = self.rates.partition_point(|x| x.0 <= frame);
++        let (Some(b), Some(a)) = (self.rates.get(i), self.rates[..i].last()) else { return 1.0 };
++        a.1 + f32::from(frame - a.0) / f32::from(b.0 - a.0) * (b.1 - a.1)
++    }
++
++    fn is_over(&self, frame: u16) -> bool {
++        self.rates.last().is_none_or(|x| x.0 <= frame)
++    }
++}
++
++impl Bot {
++    /// Settles which recording each bot follows, for the whole race.
++    pub fn new(index: usize, tracks: &[Arc<Track>], kart: &mut ServerPollKart) -> Self {
++        let (track, style) = style(index, tracks.len());
++        let track = tracks[track].clone();
++        kart.character_ids = track.character_ids;
++        kart.kart_id = track.kart_id;
++        kart.swapped = track.swapped;
++        let grid = GRID[kart.start_index as usize];
++        let cruise = track.cruise(style.speed);
++        Self { track, style, grid, at: 0.0, laps: 0, time: 0, boosts: 0, mushroom: 0.0, rate: cruise, cruise, frame: 0, trail: [0.0; TRAIL], hit: None, item: None, item_frame: None }
++    }
++
++    pub fn character_ids(&self) -> [CharacterId; 2] {
++        self.track.character_ids
++    }
++
++    /// Stops the bot because of something that happened at the given frame, a bit ago.
++    pub fn crash(&mut self, hit: &'static Hit, at: u16) -> bool {
++        if self.is_crashed() || f32::from(at) < GO {
++            return false;
++        }
++        let at = at.clamp(self.frame.saturating_sub(TRAIL as u16 - 1), self.frame);
++        self.at = self.trail[at as usize % TRAIL];
++        self.hit = Some((hit, at));
++        self.mushroom = 0.0;
++        for frame in at + 1..=self.frame {
++            self.at += self.cruise * hit.rate(frame - at);
++        }
++        true
++    }
++
++    /// Lightning.
++    pub fn shrink(&mut self) {
++        self.hit.get_or_insert((&SHRINK, self.frame));
++    }
++
++    pub fn is_crashed(&self) -> bool {
++        self.hit.is_some_and(|(hit, _)| hit.stunned > 0)
++    }
++
++    /// Whether nothing else is going on: recorded mushrooms come first.
++    pub fn can_throw(&self) -> bool {
++        let next = self.track.boosts.get(self.boosts);
++        let last = self.boosts.checked_sub(1).map_or(0.0, |i| self.track.boosts[i].0);
++        self.hit.is_none()
++            && self.laps < self.track.laps.len()
++            && self.at > last + 60.0
++            && next.is_none_or(|(at, id)| *id != ItemId::None && *at > self.at + 90.0)
++    }
++
++    /// Leaves our own grid slot, then settles on our own side of the line.
++    fn shift(&self, at: f32, angle: f32) -> [f32; 2] {
++        let track = &*self.track;
++        let fade = 1.0 - ((at - GO) / 600.0).clamp(0.0, 1.0);
++        let (x, z) = (fade * (self.grid[0] - track.slot[0]), fade * (self.grid[1] - track.slot[1]));
++        let shift = self.style.shift * (1.0 - fade);
++        let (sin, cos) = angle.sin_cos();
++        [
++            x * track.right[0] + z * track.forward[0] + shift * cos,
++            x * track.right[1] + z * track.forward[1] - shift * sin,
++        ]
++    }
++
++    /// Time at the finish line, as if the rest of the race went without trouble.
++    pub fn finish_time(&self, frame: u16) -> u32 {
++        if self.laps == self.track.laps.len() {
++            return self.time;
++        }
++        let left = (self.track.laps[self.track.laps.len() - 1] - self.at) / self.style.speed;
++        race_time(f32::from(frame) + left)
++    }
++
++    /// Drives up to the given frame, one more than the last time.
++    pub fn step(&mut self, frame: u16, last: Option<&ServerRaceKart>) -> ServerRaceKart {
++        let track = self.track.clone();
++        let before = track.line(self.at);
++        // Boosts are the same for everyone: slowing them down would fight against the clients.
++        let boost = self.at < self.mushroom || before.speed() > TOP_SPEED;
++        let target = if boost { 1.0 } else { self.cruise };
++        self.rate += (target - self.rate).clamp(-0.01, 0.01);
++        let mut rate = self.rate;
++        self.hit = self.hit.filter(|(hit, at)| !hit.is_over(frame - at));
++        if let Some((hit, at)) = self.hit {
++            rate *= hit.rate(frame - at);
++        }
++        self.at = if f32::from(frame) <= GO { frame.into() } else { self.at + rate };
++        self.frame = frame;
++        self.trail[frame as usize % TRAIL] = self.at;
++        let now = track.line(self.at);
++        while track.laps.get(self.laps).is_some_and(|lap| *lap <= self.at) {
++            self.laps += 1;
++            self.time = race_time(frame.into());
++        }
++
++        let mut item_event_counter = last.map_or(0, |last| last.item_event_counter);
++        let mut item_events = last.map_or_else(heapless::Vec::new, |last| last.item_events.clone());
++        while let Some((_, event_item_id)) = track.boosts.get(self.boosts).filter(|x| x.0 <= self.at) {
++            self.boosts += 1;
++            if event_item_id.base() != ItemId::Star {
++                self.mushroom = self.at + MUSHROOM_FRAMES;
++            }
++            let event = ItemEvent {
++                event_frame: 0,
++                event_stick_y: 0,
++                event_item_id: *event_item_id,
++                event_pos_x: (now.pos[0] / 4.0) as i16,
++                event_pos_z: (now.pos[2] / 4.0) as i16,
++            };
++            if item_event_counter < u8::MAX && item_events.insert(0, event).is_ok() {
++                item_event_counter += 1;
++            }
++        }
++
++        let respawn = is_respawn(&before, &now);
++        let shift = self.shift(self.at, now.angle);
++        let old_shift = self.shift(self.at - rate, before.angle);
++        let vel = |i: usize| {
++            let thrust = if now.input & 1 != 0 { THRUST / now.speed().max(20.0) } else { 0.0 };
++            let vel = now.vel[i] * (rate - thrust).max(0.0) + shift[i] - old_shift[i];
++            if respawn { 0 } else { (vel / VEL * 32.0).floor() as i16 }
++        };
++        let coord = |x: f32| (x / 4.0).floor() as i16;
++        let stunned = self.hit.is_some_and(|(hit, at)| frame - at < hit.stunned);
++        ServerRaceKart {
++            kart_frame: frame,
++            inputs: heapless::Vec::from([if stunned { 0 } else { now.input }]),
++            driver: now.driver,
++            pos_x: coord(now.pos[0] + shift[0]),
++            pos_y: coord(now.pos[1]),
++            pos_z: coord(now.pos[2] + shift[1]),
++            angle: (wrap(now.angle) * 128.0 / PI).floor() as i8,
++            vel_x: vel(0),
++            vel_z: vel(1),
++            item_frames: [MIN_CLIENT_FRAME; 2],
++            item_ids: [ItemId::None; 2],
++            item_event_counter,
++            item_events,
++            hit_counter: 0,
++            hit_kind: 0,
++            hit_kart: 0,
++            battle_counter: 0,
++            battle_state: 0,
++            lap: if self.laps == self.track.laps.len() { 0 } else { self.laps as u8 + 1 },
++            time: self.time,
++        }
++    }
++}
++
++fn race_time(frame: f32) -> u32 {
++    ((frame - GO).max(0.0) * FRAME_TIME) as u32
++}
++
++impl Sample {
++    fn speed(&self) -> f32 {
++        self.vel[0].hypot(self.vel[1])
++    }
++}
++
++fn is_boost(item_id: ItemId) -> bool {
++    matches!(item_id.base(), ItemId::Mushroom | ItemId::GoldenMushroom | ItemId::Star)
++}
++
++/// Whether karts move further than their velocity tells.
++fn mushroom(karts: &[ServerRaceKart]) -> bool {
++    let (first, last) = (kart_pos(&karts[0]), kart_pos(&karts[karts.len() - 1]));
++    let length = |karts: &[ServerRaceKart; 2]| {
++        let vel = f32::from(karts[1].vel_x).hypot(f32::from(karts[1].vel_z)) / 32.0 * VEL;
++        vel * f32::from(karts[1].kart_frame - karts[0].kart_frame)
++    };
++    let length: f32 = karts.array_windows().map(length).sum();
++    (last[0] - first[0]).hypot(last[2] - first[2]) > 1.14 * length + 4.0
++}
++
++/// Too far for one step.
++fn is_respawn(a: &Sample, b: &Sample) -> bool {
++    distance(a, b) > MAX_STEP * (b.frame - a.frame).max(1.0)
++}
++
++fn distance(a: &Sample, b: &Sample) -> f32 {
++    std::iter::zip(a.pos, b.pos).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt()
++}
++
++fn wrap(angle: f32) -> f32 {
++    (angle + PI).rem_euclid(2.0 * PI) - PI
++}
++
++pub fn angle(value: i8) -> f32 {
++    (f32::from(value) + 0.5) * PI / 128.0
++}
++
++fn kart_pos(kart: &ServerRaceKart) -> [f32; 3] {
++    [kart.pos_x, kart.pos_y, kart.pos_z].map(pos)
++}
++
++pub fn pos(value: i16) -> f32 {
++    (f32::from(value) + 0.5) * 4.0
++}
++
++#[cfg(test)]
++pub fn test_tracks() -> Option<Vec<Vec<Arc<Track>>>> {
++    static ONCE: std::sync::Once = std::sync::Once::new();
++    let dir = std::env::var("BOTS_DIR").ok()?;
++    ONCE.call_once(|| {
++        SPEED.store(90, Ordering::Relaxed);
++        ITEMS.store(true, Ordering::Relaxed);
++        scan(dir.as_ref(), &mut HashSet::new());
++    });
++    Some(TRACKS.read().unwrap().values().cloned().collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn bot(index: usize, tracks: &[Arc<Track>]) -> Bot {
++        let mut kart = ServerPollKart {
++            start_index: index as u8,
++            kart_index: index as u8,
++            character_ids: [CharacterId::Mario; 2],
++            kart_id: KartId::Mario,
++            swapped: 0,
++            course_index: 0,
++        };
++        Bot::new(index, tracks, &mut kart)
++    }
++
++    /// `BOTS_DIR=dir cargo test bots` checks what clients would receive for every recording.
++    #[test]
++    fn bots_drive_sanely() {
++        let Some(all) = test_tracks() else { return };
++        assert!(!all.is_empty());
++        for (course, tracks) in all.iter().enumerate() {
++            let (mut respawns, mut top, mut shake) = (0, 0.0f32, vec![]);
++            for index in 0..STYLES.len() {
++                let mut bot = bot(index, tracks);
++                let states: Vec<_> = (MIN_CLIENT_FRAME + 1..16000).map(|f| bot.step(f, None)).collect();
++                for [a, b] in states.array_windows() {
++                    let speed = f32::from(b.vel_x).hypot(f32::from(b.vel_z)) / 32.0 * VEL;
++                    assert!(speed <= MAX_STEP + 1.0, "course {course} bot {index} speed {speed}");
++                    top = top.max(speed);
++                    let step = |a: i16, b: i16| (f32::from(a) - f32::from(b)) * 4.0;
++                    let step = step(a.pos_x, b.pos_x).hypot(step(a.pos_z, b.pos_z));
++                    respawns += usize::from(step > MAX_STEP);
++                    let dv = |a: i16, b: i16| (f32::from(a) - f32::from(b)) / 32.0;
++                    shake.push(dv(a.vel_x, b.vel_x).hypot(dv(a.vel_z, b.vel_z)));
++                    assert!(b.time >= a.time && (b.lap >= a.lap || b.lap == 0));
++                    assert!(a.lap != 0 || b.lap == 0);
++                }
++                let done = states.iter().position(|state| state.lap == 0).unwrap_or(0) as f32;
++                let recorded = bot.track.laps[bot.track.laps.len() - 1] - GO;
++                let speed = recorded / (done + f32::from(MIN_CLIENT_FRAME) + 1.0 - GO);
++                assert!((speed / bot.style.speed - 1.0).abs() < 0.04, "course {course} speed {speed}");
++                assert_eq!(states.last().unwrap().lap, 0, "course {course} bot {index} never finishes");
++            }
++            shake.sort_by(f32::total_cmp);
++            let shake = shake[shake.len() / 2];
++            assert!(shake < 4.0, "course {course} shakes: {shake}");
++            println!(
++                "course {course}: {} tracks, top {top:.0}, respawns {respawns}, shake {shake:.1}",
++                tracks.len()
++            );
++        }
++    }
++}
+diff --git a/server/src/client.rs b/server/src/client.rs
+index e29989e..8071b88 100644
+--- a/server/src/client.rs
++++ b/server/src/client.rs
+@@ -303,7 +303,7 @@ impl Client {
+                     _ => Err(anyhow!("Unexpected client room state")),
+                 };
+                 if let Err(e) = &room_info {
+-                    debug!("{e}");
++                    log::info!("client: {e}");
+                 }
+                 let room_info = room_info.ok();
+                 State::Room { identity, room_info }
+@@ -318,7 +318,7 @@ impl Client {
+                     },
+                 );
+                 if let Err(e) = &room_info {
+-                    debug!("{e}");
++                    log::info!("client: {e}");
+                 }
+                 let room_info = room_info.ok();
+                 State::Team { identity, room_info }
+@@ -333,7 +333,7 @@ impl Client {
+                     },
+                 );
+                 if let Err(e) = &room_info {
+-                    debug!("{e}");
++                    log::info!("client: {e}");
+                 }
+                 let room_info = room_info.ok();
+                 State::Poll { identity, room_info }
+@@ -349,7 +349,7 @@ impl Client {
+                     },
+                 );
+                 if let Err(e) = &room_info {
+-                    debug!("{e}");
++                    log::info!("client: {e}");
+                 }
+                 let room_info = room_info.ok();
+                 State::Race { identity, room_info, frame }
+diff --git a/server/src/config/mod.rs b/server/src/config/mod.rs
+index f8bc796..ea9e919 100644
+--- a/server/src/config/mod.rs
++++ b/server/src/config/mod.rs
+@@ -23,6 +23,9 @@ mod denied_names;
+ pub struct Config {
+     pub name: String,
+     pub url: String,
++    pub bots: usize,
++    pub bots_speed: usize,
++    pub bots_items: usize,
+     pub motd: heapless::String<{ online::MAX_MOTD_LENGTH }>,
+     pub shards: usize,
+     pub buffers_per_shard: usize,
+@@ -39,6 +42,8 @@ pub struct Config {
+     pub denied_names: DeniedNames,
+ }
+ 
++const MAX_BOTS: usize = 7;
++
+ impl Config {
+     pub fn read(config_path: Option<&Path>, credentials_path: &Path) -> Result<Self> {
+         let config_path = config_path.unwrap_or_else(|| "run".as_ref());
+@@ -79,6 +84,9 @@ impl Default for Config {
+         Self {
+             name: "DDD Dev Server".to_owned(),
+             url: "https://dev.ddd.gg".to_owned(),
++            bots: 0,
++            bots_speed: 100,
++            bots_items: 0,
+             motd: "It works!!".try_into().unwrap(),
+             shards: 0,
+             buffers_per_shard: 5000,
+@@ -136,6 +144,9 @@ impl Ini for Config {
+             "name" => parse_string(&mut self.name),
+             "url" => parse_string(&mut self.url),
+             "motd" => parse_motd(&mut self.motd),
++            "bots" => parse_number(&mut self.bots, MAX_BOTS),
++            "bots_speed" => parse_number(&mut self.bots_speed, 110),
++            "bots_items" => parse_number(&mut self.bots_items, 1),
+             "shards" => parse_number(&mut self.shards, 4096),
+             "buffers_per_shard" => parse_number(&mut self.buffers_per_shard, 65536),
+             "max_connections_per_shard" => parse_number(&mut self.max_connections_per_shard, 65536),
+diff --git a/server/src/lib.rs b/server/src/lib.rs
+index a7ffd72..0d249dd 100644
+--- a/server/src/lib.rs
++++ b/server/src/lib.rs
+@@ -4,6 +4,8 @@ use crate::buffer::Buffer;
+ use crate::message::Message;
+ 
+ mod base64;
++pub mod bot_race;
++pub mod bots;
+ mod buffer;
+ mod client;
+ mod clients;
+diff --git a/server/src/main.rs b/server/src/main.rs
+index 91abb17..bc51281 100644
+--- a/server/src/main.rs
++++ b/server/src/main.rs
+@@ -86,7 +86,8 @@ fn main() -> Result<()> {
+     };
+     info!("Shards: {shards}");
+ 
+-    let socket = UdpSocket::bind(("0.0.0.0", DEFAULT_PORT))?;
++    let port = env::var("DDD_PORT").ok().map_or(Ok(DEFAULT_PORT), |port| port.parse())?;
++    let socket = UdpSocket::bind(("0.0.0.0", port))?;
+     let senders = iter::repeat_with(|| Ok(socket.try_clone()?)).take(shards);
+     let receiver = socket.try_clone()?;
+ 
+@@ -94,6 +95,13 @@ fn main() -> Result<()> {
+     let state_path = state_path.as_ref().map_or_else(|| "run".as_ref(), Path::new);
+     fs::create_dir_all(state_path)?;
+ 
++    ddd_server::bots::spawn(
++        config.load().bots,
++        config.load().bots_speed,
++        config.load().bots_items != 0,
++        vec![state_path.join("bots"), state_path.join("replays")],
++    );
++
+     server::spawn(
+         options, &config, &update, &courses, &server_k, shards, senders, receiver, state_path,
+     )?;
+diff --git a/server/src/room.rs b/server/src/room.rs
+index 5540ab5..6aec393 100644
+--- a/server/src/room.rs
++++ b/server/src/room.rs
+@@ -15,6 +15,8 @@ use log::debug;
+ use rand::seq::SliceRandom;
+ use rand::{Rng, RngExt, SeedableRng};
+ 
++use crate::bot_race::BotRace;
++use crate::bots;
+ use crate::config::Config;
+ use crate::crypto::{ChaCha20Rng, PublicKey};
+ use crate::formats::online::*;
+@@ -49,6 +51,8 @@ pub struct Room {
+     previous_races_course_indices: Deque<u8, COURSE_INDEX_HISTORY_COUNT>,
+ }
+ 
++const BOTS_DELAY: Duration = Duration::from_secs(25);
++
+ impl Room {
+     pub fn new_worldwide(
+         mode_index: ModeIndex,
+@@ -379,6 +383,9 @@ impl Room {
+         guest_karts: heapless::Vec<Kart, MAX_CLIENT_KART_COUNT>,
+     ) -> Result<bool> {
+         anyhow::ensure!(guest_karts.len() <= self.max_client_kart_count);
++        if !self.has_room_lock() {
++            self.make_room(guest_karts.len());
++        }
+         if !self.has_room_lock() && self.karts.len() + guest_karts.len() <= self.max_kart_count {
+             self.karts.extend(guest_karts);
+             Ok(false)
+@@ -390,6 +397,44 @@ impl Room {
+         }
+     }
+ 
++    /// Drops as many bots as needed for `count` more karts.
++    fn make_room(&mut self, count: usize) {
++        while self.karts.len() + count > self.max_kart_count {
++            let Some(i) = self.karts.iter().rposition(|kart| bots::is_bot(kart.client_pk())) else {
++                break;
++            };
++            self.karts.remove(i);
++        }
++    }
++
++    fn has_bots(&self) -> bool {
++        self.karts.iter().any(|kart| bots::is_bot(kart.client_pk()))
++    }
++
++    /// Fills worldwide Versus FFA rooms up with bots.
++    fn add_bots(&mut self) {
++        if self.host_pk.is_some()
++            || self.mode_index != ModeIndex::Versus
++            || self.options.format() != RoomOptionFormat::FreeForAll
++        {
++            return;
++        }
++        for i in 0..bots::count() {
++            let bot = bots::kart(i);
++            let present = self.karts.iter().any(|kart| kart.client_pk() == bot.client_pk());
++            if !present && self.karts.len() < self.max_kart_count {
++                self.karts.push(bot).unwrap();
++            }
++        }
++    }
++
++    fn start_bots(&mut self) {
++        let State::Race { poll_state, bots, .. } = &mut self.state else { return };
++        let selected = &poll_state.karts[poll_state.selected_kart_index as usize];
++        let tracks = bots::tracks(self.pack.hash(), selected.course_index);
++        *bots = BotRace::new(&self.karts, tracks, &mut poll_state.karts);
++    }
++
+     pub fn set_spectating(&mut self, client_pk: &PublicKey, spectating: bool) -> bool {
+         if self.host_pk.is_none() || self.has_room_lock() {
+             return self.spectating_karts.contains_key(client_pk);
+@@ -667,6 +712,7 @@ impl Room {
+             states,
+             lightning_available_frame,
+             clients,
++            bots,
+             ..
+         } = &mut self.state
+         else {
+@@ -731,6 +777,7 @@ impl Room {
+             anyhow::ensure!(*item_count <= 64);
+         }
+         if !client_karts.is_empty() {
++            bots.count_items(server_frame, client_pk, &item_counts);
+             let client = match clients.entry(*client_pk) {
+                 linear_map::Entry::Occupied(o) => o.into_mut(),
+                 linear_map::Entry::Vacant(v) => v.insert(RaceClient::default()).unwrap(),
+@@ -811,6 +858,7 @@ impl Room {
+             }
+             for item_event in &mut client_kart.item_events {
+                 item_event.event_frame = 0;
++                bots.throw(server_frame, kart_index, item_event);
+                 let item_id =
+                     item_ids.iter_mut().find(|item_id| **item_id == item_event.event_item_id);
+                 if let Some(item_id) = item_id {
+@@ -863,7 +911,7 @@ impl Room {
+         };
+ 
+         if !self.has_room_lock() {
+-            self.karts.retain(|kart| present(kart.client_pk()));
++            self.karts.retain(|kart| bots::is_bot(kart.client_pk()) || present(kart.client_pk()));
+         }
+         self.spectating_karts.retain(|client_pk, _| present(client_pk));
+ 
+@@ -890,19 +938,38 @@ impl Room {
+                     self.karts.retain(|kart| !self.pending_clients.contains(kart.client_pk()));
+                     self.pending_clients.clear();
+                 }
++                let is_max = |karts: &heapless::Vec<Kart, MAX_ROOM_KART_COUNT>, count| {
++                    let humans = karts.iter().filter(|kart| !bots::is_bot(kart.client_pk()));
++                    humans.count() + count > self.max_kart_count
++                };
+                 self.spectating_karts.retain(|_, karts| {
+-                    let retain = self.karts.len() + karts.len() > self.max_kart_count;
++                    let retain = is_max(&self.karts, karts.len());
++                    while !retain && self.karts.len() + karts.len() > self.max_kart_count {
++                        let bot = |kart: &Kart| bots::is_bot(kart.client_pk());
++                        self.karts.remove(self.karts.iter().rposition(bot).unwrap());
++                    }
+                     if !retain {
+                         self.karts.extend(karts.drain(..));
+                     }
+                     retain
+                 });
+-                if self.karts.array_windows().any(|[k0, k1]| k0.client_pk() != k1.client_pk())
+-                    && self.pending_clients.is_empty()
++                self.add_bots();
++                let people: HashSet<_> = self
++                    .karts
++                    .iter()
++                    .map(Kart::client_pk)
++                    .filter(|client_pk| !bots::is_bot(client_pk))
++                    .collect();
++                // With bots, one person is enough, but the others get some time to join.
++                let enough = people.len() >= 2
++                    || (self.has_bots() && !people.is_empty() && self.start.elapsed() >= BOTS_DELAY);
++                if enough && self.pending_clients.is_empty()
+                 {
+                     for (i, kart) in self.karts.iter_mut().enumerate() {
+                         if kart.start_index == MAX_ROOM_KART_COUNT as u8 {
+-                            kart.start_index = (MAX_ROOM_KART_COUNT + i) as u8;
++                            // Bots start in front the first time.
++                            let row = if bots::is_bot(kart.client_pk()) { 1 } else { 2 };
++                            kart.start_index = (row * MAX_ROOM_KART_COUNT + i) as u8;
+                         }
+                         kart.points = kart.mmr(self.mode_index);
+                     }
+@@ -938,22 +1005,48 @@ impl Room {
+                 host_course_index,
+                 deadline,
+                 ..
+-            } if Instant::now() >= *deadline => {
++            } if Instant::now() >= *deadline || people_voted(&self.karts, karts) => {
+                 let course_selection = self.options.course_selection();
++                // Bots go along with the choices of the people, if they know the course.
++                let known = |course_index: &u8| bots::has_track(self.pack.hash(), *course_index);
++                let votes: heapless::Vec<u8, MAX_ROOM_KART_COUNT> =
++                    karts.values().map(|kart| kart.course_index).filter(known).collect();
++                if self.karts.iter().any(|kart| bots::is_bot(kart.client_pk())) && votes.is_empty() {
++                    let mut courses: Vec<u8> =
++                        (0..self.pack.courses().len() as u8).filter(known).collect();
++                    courses.shuffle(&mut self.rng);
++                    if let Some(course_index) = courses.first() {
++                        for kart in karts.values_mut() {
++                            kart.course_index = *course_index;
++                        }
++                    }
++                }
++                let votes: heapless::Vec<u8, MAX_ROOM_KART_COUNT> =
++                    karts.values().map(|kart| kart.course_index).filter(known).collect();
+                 for (kart_index, kart) in self.karts.iter().enumerate() {
+                     let kart_index = kart_index as u8;
+                     let is_host = Some(kart.client_pk()) == self.host_pk.as_ref();
+                     let linear_map::Entry::Vacant(v) = karts.entry(kart_index) else {
+                         continue;
+                     };
+-                    let character_ids = array::from_fn(|_| self.rng.random());
++                    let character_ids = loop {
++                        // Twice the same character makes the clients leave the poll.
++                        let ids: [CharacterId; 2] = array::from_fn(|_| self.rng.random());
++                        if ids[0] != ids[1] {
++                            break ids;
++                        }
++                    };
+                     let kart_id = loop {
+                         let kart_id: KartId = self.rng.random();
+                         if kart_id.compatible(&character_ids) {
+                             break kart_id;
+                         }
+                     };
+-                    let course_index = self.rng.random_range(..self.pack.courses().len()) as u8;
++                    let course_index = if bots::is_bot(kart.client_pk()) && !votes.is_empty() {
++                        votes[self.rng.random_range(..votes.len())]
++                    } else {
++                        self.rng.random_range(..self.pack.courses().len()) as u8
++                    };
+                     let kart = ServerPollKart {
+                         start_index: kart.start_index,
+                         kart_index,
+@@ -985,6 +1078,7 @@ impl Room {
+                     self.host_pk.is_some(),
+                     &mut self.previous_races_course_indices,
+                 );
++                self.start_bots();
+             }
+             State::Race {
+                 team_state,
+@@ -998,10 +1092,33 @@ impl Room {
+                 end_frame,
+                 results,
+                 batch,
++                bots,
+                 ..
+             } => {
+                 let frame = states.len() as u16;
+-                update_end_frame(self.mode_index, team_state.as_ref(), karts, frame, end_frame);
++                let has_bots = self.karts.iter().any(|kart| bots::is_bot(kart.client_pk()));
++                if has_bots {
++                    let item_mode = self.options.item_mode().unwrap_or(RoomOptionItemMode::None);
++                    bots.update(frame, karts, self.mode_index, item_mode, &mut self.rng);
++                    if batch.is_none() && frame >= *end_frame + 5 * 60 {
++                        for (i, kart) in karts.iter_mut().enumerate() {
++                            if let Some((kart, time)) = kart.as_mut().zip(bots.finish_time(i, frame)) {
++                                (kart.lap, kart.time) = (0, time);
++                            }
++                        }
++                    }
++                    let people: heapless::Vec<_, MAX_ROOM_KART_COUNT> = iter::zip(&self.karts, &*karts)
++                        .filter(|(kart, _)| !bots::is_bot(kart.client_pk()))
++                        .map(|(_, race_kart)| race_kart.as_ref().is_some_and(|kart| kart.lap == 0))
++                        .collect();
++                    if people.iter().all(|finished| *finished) {
++                        *end_frame = (*end_frame).min(frame);
++                    } else if people.contains(&true) {
++                        *end_frame = (*end_frame).min(frame.saturating_add(30 * 60));
++                    }
++                } else {
++                    update_end_frame(self.mode_index, team_state.as_ref(), karts, frame, end_frame);
++                }
+                 if batch.is_none() && frame >= *end_frame + 5 * 60 {
+                     *results = results::compute(
+                         self.host_pk.is_some(),
+@@ -1174,7 +1291,9 @@ impl Room {
+                     } else {
+                         let spectating_karts = self.spectating_karts.values().flatten();
+                         for kart in iter::chain(&self.karts, spectating_karts) {
+-                            self.pending_clients.insert(*kart.client_pk());
++                            if !bots::is_bot(kart.client_pk()) {
++                                self.pending_clients.insert(*kart.client_pk());
++                            }
+                         }
+                         self.state = State::new_room(Some(mem::take(states)));
+                     }
+@@ -1221,6 +1340,16 @@ fn room_state(
+     room_state
+ }
+ 
++/// With bots around, there is no need to wait for the deadline once all people have voted.
++fn people_voted(
++    karts: &[Kart],
++    votes: &LinearMap<u8, ServerPollKart, MAX_ROOM_KART_COUNT>,
++) -> bool {
++    let bot = |kart: &Kart| bots::is_bot(kart.client_pk());
++    karts.iter().any(bot)
++        && karts.iter().enumerate().all(|(i, kart)| bot(kart) || votes.contains_key(&(i as u8)))
++}
++
+ fn update_end_frame(
+     mode_index: ModeIndex,
+     team_state: Option<&ServerTeamStateMain>,
+@@ -1301,6 +1430,7 @@ enum State {
+         end_frame: u16,
+         results: heapless::Vec<ServerResult, MAX_ROOM_KART_COUNT>,
+         batch: Option<Batch>,
++        bots: BotRace,
+     },
+ }
+ 
+@@ -1403,6 +1533,7 @@ impl State {
+             end_frame: MIN_CLIENT_FRAME + 15 * 60 * 60,
+             results: heapless::Vec::new(),
+             batch: None,
++            bots: BotRace::default(),
+         }
+     }
+ }

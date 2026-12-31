@@ -1,0 +1,9 @@
+game/build/
+server/build/
+server/run/
+__pycache__/
+*.iso
+*.rvz
+*.dol
+*.gkr
+.DS_Store

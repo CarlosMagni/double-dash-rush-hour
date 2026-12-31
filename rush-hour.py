@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Double Dash Rush Hour: more karts in Mario Kart: Double Dash!!, and bots for online rooms.
 
-  rush-hour.py solo GAME [--karts N]        build the mod from your own copy of the game, then play (alone or split screen)
-  rush-hour.py online DDD_FOLDER GAME       add the mod to your Double Dash Deluxe folder (the original boot.dol is kept)
+  rush-hour.py solo GAME                    build the mod from your own copy of the game, then play (alone or split screen)
+  rush-hour.py online DDD_FOLDER GAME       add the mod to your Double Dash Deluxe folder (the original boot.dol is kept); every player does it
   rush-hour.py online DDD_FOLDER --undo     put the original boot.dol back
   rush-hour.py server [--port P]            build and run a Double Dash Deluxe server with bots
-  rush-hour.py test GAME                    build, race by itself in a hidden Dolphin, and check that every kart drives
+  rush-hour.py test GAME                    build, race by itself in a Dolphin of its own, and check that every kart drives
 
 GAME is a European disc (GM4P01): an .iso, or a folder extracted with Dolphin. It is only read, never changed.
 """
@@ -136,7 +136,7 @@ def solo(args):
     build_solo(args.karts)
     if not args.build_only:
         dolphin()
-        print(f'Have fun! {args.karts} karts to start with; C stick or D-pad left/right on the cup screen to change.')
+        print('Have fun! In Grand Prix, the game asks how many karts you want, 8 to 100, just before the cup.')
 
 
 def online(args):
@@ -157,7 +157,13 @@ def online(args):
     run(sys.executable, HERE + '/game/tools/build_online.py', original, BUILD + '/boot.dol')
     open(ours, 'w').write(sha1(BUILD + '/boot.dol'))         # to recognise it next time
     shutil.copy(BUILD + '/boot.dol', boot)
-    print('Done. Start Double Dash Deluxe as usual.')
+    print("""Done. Start Double Dash Deluxe as usual. Offline, it asks how many karts you want, up to 80.
+Online, rooms stay at 8 karts for now, see the README.
+Past 24 karts, make the emulated processor faster. In Dolphin: Config, Advanced, "Enable Emulated CPU Clock Override", 300 %.
+Or for this game only: File, Open User Folder, then a file named GameSettings/0001000844444443.ini with these three lines:
+[Core]
+OverclockEnable = True
+Overclock = 3""")
 
 
 def server(args):
@@ -237,7 +243,7 @@ commands = parser.add_subparsers(dest='command', required=True, metavar='solo | 
 GAME = dict(nargs='?', help='your .iso or extracted folder; remembered after the first time')
 p = commands.add_parser('solo', help='build and play')
 p.add_argument('game', **GAME)
-p.add_argument('--karts', type=karts, default=12, help='8 to 100, can be changed in the game (12)')
+p.add_argument('--karts', type=karts, default=8, help='the number shown first when the game asks, 8 to 100 (8)')
 p.add_argument('--build-only', action='store_true', help='do not start the game')
 p.set_defaults(action=solo)
 p = commands.add_parser('test', help='check that it works')

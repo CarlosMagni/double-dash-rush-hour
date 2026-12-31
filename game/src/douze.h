@@ -9,9 +9,9 @@ typedef unsigned int u32; typedef unsigned short u16; typedef short s16; typedef
 #define F32(p, o) (*(f32 *)((char *)(p) + (o)))
 #define PTR(p, o) (*(void **)((char *)(p) + (o)))
 #define G(adr) (*(void **)(adr))
-/* Nombre de karts : total voulu (joueur + 7 IA du jeu compris) et karts par paquet (1 a 8). Reglables par build_solo.py --karts N --paquet M. */
+/* Nombre de karts : total voulu (joueur + 7 IA du jeu compris) et karts par paquet (1 a 8). Reglables par construire.py --karts N --paquet M. */
 #ifndef KARTS
-#define KARTS 12
+#define KARTS 8
 #endif
 #ifndef PAR_PAQUET
 #define PAR_PAQUET 8
@@ -83,15 +83,33 @@ extern void *rcmA;                 /* RaceMgr de A */
 extern u32 tempsB;                 /* cumul de temps CPU emule passe dans les paquets B, en tics de 40,5 MHz */
 u32 tb(void); void grille(void *rcm, f32 *pos, f32 *dir, int n); void releve(void);
 void preparerChiffres(void);       /* chiffres.c */
+void debuterPersos(void *info); void persoSuivant(void *k);   /* persos.c : duo et kart des karts en plus */
+void chargerCous(void *mgr);                           JEU(chargerCous, 0x8023a40c)   /* CharIKParamMgr : reglages du cou (.ikp), pris dans MRAM.arc pour les seuls personnages de gRCM */
 void entrer(void);                 /* bascule sur B (jamais imbrique) */
 void sortir(void);
 int ici(void);                     /* vrai si le paquet B existe et qu'on est cote A */
-void zero(void *, u32); void copier(void *, const void *, u32);
+f32 racine(f32); void zero(void *, u32); void copier(void *, const void *, u32);
 #ifdef DDD                         /* tas de B en MEM2, enligne.c */
-#define EN_LIGNE (U8(0x803bad54, 0x2a) & 0x80)   /* SequenceInfo::m_isOnline : en ligne, pas de karts en plus tant que les ecrans ne sont pas synchronises */
+#define EN_LIGNE (U8(0x803bad54, 0x2a) & 0x80)   /* SequenceInfo::m_isOnline */
+#define BOUCLES ((void *)0x91811020)                 /* trajectoires, entre les paquets et le tas (enligne.c) ; copiees la au demarrage, somme de controle au mot d'avant */
+extern int voeu; extern u8 nbTouche; int salleBots(void);   /* canal.c : nombre voulu en ligne */
+extern int suivi, nbEnLigne; extern u8 enLigne;     /* suivi : karts en plus tenus par reseau.c ; enLigne : EN_LIGNE vu de A, a la creation */
+int suivrePret(void); void suivre(void); void surGrille(int k, f32 *pos); void choque(int k); void bornerA(void); void releveSuivi(void); int boucleValide(void);
+void coupObjet(void *jeu, void *objet); int bot(u32 i);   /* coups.c ; bot : ce kart est-il un bot du serveur ? */
 void tasPourB(void *rcm); void rendreTas(void *rcm); void tasFini(void); void reseauCache(void); void reseauRendu(void);
+void garage(int ouvrir);           /* persos.c */
 #else
+#define garage(o) ((void)0)
 #define EN_LIGNE 0
+#define coupObjet(jeu, o) ((void)0)
+#define suivi 0
+#define nbEnLigne 8
+#define suivrePret() 0
+#define suivre() ((void)0)
+#define surGrille(k, p) ((void)0)
+#define choque(k) ((void)0)
+#define bornerA() ((void)0)
+#define releveSuivi() ((void)0)
 #define tasPourB(rcm) ((void)0)
 #define rendreTas(rcm) ((void)0)
 #define tasFini() ((void)0)

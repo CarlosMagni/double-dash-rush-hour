@@ -1,5 +1,5 @@
 #include "douze.h"
-#include "../build/chiffres.inc" /* contours des chiffres, tires du disque par tools/digits.py, jamais dans git */
+#include "../build/chiffres.inc" /* contours des chiffres, tires du disque par outils/chiffres.py, jamais dans git */
 
 /* Positions au-dela de 8 : le jeu n'a que 8 panneaux. Il garde le panneau 8, on change son image et ses teintes.
    Les chiffres sont des polygones, dessines une fois au chargement (face, relief, contour) ; un rang se compose par collage. */
@@ -76,6 +76,25 @@ void preparerChiffres(void) { /* a chaque course a plus de 8, avant les paquets,
     for (i = 0; i < 3; i++) dessiner(m->cent, 128, 128, glyphes + debut[i == 0], 4 + 28 * i, 13, i ? 28 : 25, 92, 5.5f, 8, 3.4f);
     suffixe(m->cent, 128, langue, .55f, 119, 14, 107);
     zero(m->tex, sizeof m->tex); OSReport("[12] chiffres : %d Ko, %d ms\n", sizeof *m >> 10, (tb() - t0) / 40500);
+}
+/* Les memes chiffres en relief pour l'ecran du nombre de karts (page.c) : 40 ms piece, donc faits a la demande, et rendus au tas des que l'ecran se ferme. */
+void rendre(void *);                       JEU(rendre, 0x800157a8)     /* operator delete */
+static void *brut; static u16 prets; static u8 tetes[10][32];
+void ouvrirChiffres(void) {
+    prets = 0; brut = 0; OSReport("[12] page : %d Ko libres\n", placeLibre(G(0x803d4aa4)) >> 10); if (placeLibre(G(0x803d4aa4)) < 640 * 1024) return;   /* pas la place : page.c garde les chiffres de Kart2DCommon */
+    brut = nouveau(sizeof *m + 31); m = (void *)((char *)brut + (-(unsigned long)brut & 31));
+}
+void fermerChiffres(void) { if (brut) rendre(brut); brut = 0; }
+int chiffrePret(int d) { return prets >> d & 1; }
+void *chiffrePage(int d) {
+    if (!brut) return 0;
+    if (!chiffrePret(d)) {
+        u8 *t = tetes[d], *px = m->chiffre[d]; zero(t, 32); zero(px, 64 * 112); t[0] = 2; t[1] = 2; U16(t, 2) = 64; U16(t, 4) = 112; t[0x14] = t[0x15] = 1; t[0x18] = 1; U32(t, 0x1c) = px - t;   /* ResTIMG : IA4, bords francs, lisse */
+        const u8 *g = glyphes + debut[d]; static u8 droit[80];
+        if (d == 1) { copier(droit, g, debut[2] - debut[1]); g = droit; for (int i = 2; i < 2 + 2 * droit[1]; i += 2) droit[i] = droit[i] + 27 + ((droit[i + 1] - 128) * 93 >> 8); }   /* le 1 du jeu penche : seul et en grand, on le lirait 7. On le redresse */
+        dessiner(px, 64, 112, g, 4, 5, d == 1 ? 38 : 44, 92, 6.5f, 8.5f, 3.8f); DCStoreRange(px, 64 * 112); prets |= 1 << d;
+    }
+    return tetes[d];
 }
 static void *composer(int n, int j) {
     static u8 tour[2]; Texture *t = &m->tex[2 * (j & 1) + (tour[j & 1] ^= 1)]; int u = n % 10, d = n / 10; /* deux images par joueur : la carte graphique lit peut-etre l'autre */

@@ -11,7 +11,7 @@ void *apparaitre(void *mgr, u32 genre, f32 *p, f32 *v);JEU(apparaitre, 0x8020926
 #define VIRTUEL(o, n) PTR(PTR(o, 0), n)
 /* ItemObj : +0x7c genre, +0x118 etat, +0x120 proprietaire, +0x134 karts touches, +0x138 karts touchables, +0x140 reaction.
    Les deux masques sont indexes par kart : B prend les bits 8 a 11 (le jeu y met 1 partout sauf le lanceur). */
-/* 24 cases pour les objets et 8 pour le decor ; au-dela, deux karts partagent une case et l'un peut passer au travers juste apres l'autre. */
+/* ponytail: 24 cases pour les objets et 8 pour le decor ; au-dela, deux karts partagent une case et l'un peut passer au travers juste apres l'autre. */
 #define BIT(i) (0x100u << ((pq->premier + (i)) % 24))
 
 /* Sphere de choc du kart, comme GeographyObjManager::calc : tables par modele de kart (rayon, haut, avant). */
@@ -52,7 +52,7 @@ u32 avantChocsA(void *ctrl, int i) { if (!i && ici()) chocsObjets(gOBJETS); retu
 void guetteurJeu(void *, void *);
 ORIGINAL(guetteurJeu, guetteurSuite, 0x9421ffe0) JEU(guetteurSuite, 0x802aebf4)
 //@b 0x802aebf0 guetteur
-void guetteur(void *jeu, void *o) { if (!actif || (!dansB && o && U32(o, 0x120) < 8)) guetteurJeu(jeu, o); }
+void guetteur(void *jeu, void *o) { coupObjet(jeu, o); if (!actif || (!dansB && o && U32(o, 0x120) < 8)) guetteurJeu(jeu, o); }
 
 /* Eclair : MakeThunder frappe tous les karts du KartCtrl sauf le lanceur ; un corps vide sert de lanceur pour l'autre paquet. */
 void eclairJeu(void *); JEU(eclairJeu, 0x802c7e6c)
@@ -122,7 +122,7 @@ static void lancers(char *mgr) {
 
 void calcObjets(void *);                               JEU(calcObjets, 0x8020a540)
 //@bl 0x80188c50 objets
-void objets(void *mgr) { if (ici()) lancers(mgr); calcObjets(mgr); }
+void objets(void *mgr) { if (ici() && !suivi) lancers(mgr); calcObjets(mgr); }
 
 /* Decor : meme parcours que la fin de GeographyObjManager::calc. Resultat garde a part : entrer() le recopie dans leurreDecor.
    On n'appelle pas doKartColCallBack (+0x74) ni ne pose les bits 0 a 7 : boites et champignons ignorent B, ils ne servent que A. */
@@ -134,7 +134,7 @@ void calcDecor(void *);                                JEU(calcDecor, 0x801f35d4
 //@bl 0x80188af0 decor
 void decor(char *mgr) {
     static const u16 LISTES[] = {0x380, 0x350, 0x368};
-    calcDecor(mgr); if (!ici()) return;
+    calcDecor(mgr); if (!ici() || suivi) return; /* en ligne : ni lancer ni decor, l'autre ecran ne le saurait pas */
     CHAQUE { zero(decorB, sizeof decorB); entrer();
     for (int i = 0; i < NB; i++) {
         f32 p[3], r, *vers = &F32(decorB, 0x2c8 + 12 * i);

@@ -8,11 +8,11 @@ u32 tb(void) { u32 t; __asm__ volatile("mftb %0" : "=r"(t)); return t; }
 #define VOIES 5
 #define ECART 280.0f
 void *getFirstCLPoint(void *course, int groupe); JEU(getFirstCLPoint, 0x80178eb4) /* CLPoint : +4 donnees (x, y, z, .., echelle +0x10), +8 precedents[4] */
-static f32 racine(f32 x) { double r; if (x <= 0) return 0; __asm__("frsqrte %0, %1" : "=f"(r) : "f"((double)x)); for (int i = 0; i < 3; i++) r = r * (1.5 - 0.5 * x * r * r); return (f32)(x * r); }
+f32 racine(f32 x) { double r; if (x <= 0) return 0; __asm__("frsqrte %0, %1" : "=f"(r) : "f"((double)x)); for (int i = 0; i < 3; i++) r = r * (1.5 - 0.5 * x * r * r); return (f32)(x * r); }
 void grille(void *rcm, f32 *pos, f32 *dir, int n) {
     f32 c = getStartPoint(rcm, pos, dir, 0) & 0xff ? 600.0f : -600.0f; int k = pq->premier + n, i;
     f32 f[3] = { pos[0] - dir[0] * 250.0f + dir[2] * c, pos[1], pos[2] - dir[2] * 250.0f - dir[0] * c }; /* milieu de la piste au point de depart */
-    f32 d = 1650.0f + (k / VOIES) * ECART, l = 0, x = 0, z = 0, m = 1e18f, *b;
+    surGrille(k, pos); f32 d = 1650.0f + (k / VOIES) * ECART, l = 0, x = 0, z = 0, m = 1e18f, *b;
     char *p = getFirstCLPoint(PTR(rcm, 0x44), 0), *q = 0;
     for (i = 0; i < 300 && p; i++, p = PTR(p, 8)) { /* point central le plus proche derriere le depart */
         b = PTR(p, 4); x = b[0] - f[0]; z = b[2] - f[2];
@@ -26,7 +26,7 @@ void grille(void *rcm, f32 *pos, f32 *dir, int n) {
     if (!q || l <= 0) return;
     x /= l; z /= l; f32 t = (k % VOIES - (VOIES - 1) / 2) * ECART;
     pos[0] = f[0] - x * d + z * t; pos[1] = f[1] + (b[1] - f[1]) * d / l + 60.0f; pos[2] = f[2] - z * d - x * t;
-    dir[0] = x; dir[1] = 0; dir[2] = z;
+    dir[0] = x; dir[1] = 0; dir[2] = z; surGrille(k, pos);
     if (n == 0) OSReport("[12] grille kart %d : %d %d %d echelle %d\n", 9 + k, (int)pos[0], (int)pos[1], (int)pos[2], (int)b[4]);
 }
 

@@ -1,16 +1,14 @@
 /* Classement de fin de course avec TOUS les karts : une page a nous, montree avant l'ecran de resultats du jeu (fige a 8 lignes).
    On se place devant l'appel a Result2D::calc et a Result2D::draw : dans le jeu, et dans le code en ligne de DDD (//@ddd). */
 #include "douze.h"
+#include "dessin.h"
 
 void calcResultat(void *r2d, void *manette);           JEU(calcResultat, 0x8013a6d0)
 void dessinResultat(void *r2d);                        JEU(dessinResultat, 0x801399e0)
 void setForceGoal(void *checker);
 int getStatus2Kart(int joueur);
-void J2DFillBox(f32 x, f32 y, f32 l, f32 h, const u32 *couleur); JEU(J2DFillBox, 0x800273cc)
 void dessinImage(void *img, int miroirX, int miroirY, int tourne, f32 x, f32 y, f32 l, f32 h); JEU(dessinImage, 0x8002c97c) /* J2DPicture::draw : regle la carte graphique et la remet en etat */
-void *texteAscii(void *commun, int c);                 JEU(texteAscii, 0x801de75c) /* Kart2DCommon::getAsciiTexture */
 #define gRACE2D G(0x803d5580)
-#define gCOMMUN G(0x803d5cb8)                          /* Kart2DCommon : +0x04 chiffres[11], +0x98 tetes des 20 pilotes */
 #define SECONDES(s) (50 * (s))
 
 static struct { u32 temps; void *pilote[2]; const char *nom; u8 joueur; } ligne[128];
@@ -57,19 +55,20 @@ void pageCalc(void *r2d, void *manette) {
 
 /* Dessin : on emprunte l'image du kart 7 de la mini-carte (IA), deja prete pour des textures teintees. */
 static void *img; static void *(*changer)(void *, void *, int);
-static void tex(void *timg, f32 x, f32 y, f32 l, f32 h, u32 haut, u32 bas) {
+void choisirPinceau(void *image) { img = image; changer = (void *(*)(void *, void *, int))PTR(PTR(img, 0), 0x110); }
+void tex(void *timg, f32 x, f32 y, f32 l, f32 h, u32 haut, u32 bas) {
     if (!timg) return;
     changer(img, timg, 0); U32(img, 0x150) = U32(img, 0x154) = haut; U32(img, 0x158) = U32(img, 0x15c) = bas; dessinImage(img, 0, 0, 0, x, y, l, h);
 }
-static f32 chiffre(int c, f32 x, f32 y, f32 h, u32 haut, u32 bas) { tex(PTR(gCOMMUN, 4 + 4 * c), x, y, h * .8f, h, haut, bas); return x + h * .62f; }
+f32 chiffre(int c, f32 x, f32 y, f32 h, u32 haut, u32 bas) { tex(PTR(gCOMMUN, 4 + 4 * c), x, y, h * .8f, h, haut, bas); return x + h * .62f; }
 static f32 point(f32 x, f32 y, f32 h) { tex(texteAscii(gCOMMUN, '.'), x - h * .06f, y, h * .8f, h, -1, 0xffe890ff); return x + h * .4f; }
-static void dessinerPage(void *r2d) {
+static void dessinerClassement(void *r2d) {
     void *ctx = PTR(r2d, 4); ((void (*)(void *))PTR(PTR(ctx, 0), 0x14))(ctx); /* J2DGrafContext::setPort */
     static const u32 fond = 0x000000a8, bande[2] = {0xffffff14, 0xffffff28}, fondJoueur[4] = {0xe0304cc0, 0x2c58e0c0, 0x28b040c0, 0xe0b020c0};
     static const u32 teinte[4][2] = {{0xfff6a0ff, 0xf0a010ff}, {0xffffffff, 0xa8b4c8ff}, {0xffd0a0ff, 0xc06830ff}, {0xf0dcffff, 0x9080f0ff}};
     int colonnes = n <= 12 ? 1 : n <= 32 ? 2 : n <= 60 ? 3 : 5, lignes = (n + colonnes - 1) / colonnes;
     f32 pas = 392.0f / lignes, l = 580.0f / colonnes, h; if (pas > 32) pas = 32; h = pas * .86f;
-    img = PTR(gRACE2D, 0x1130 + 4 * 7); changer = (void *(*)(void *, void *, int))PTR(PTR(img, 0), 0x110);
+    choisirPinceau(PTR(gRACE2D, 0x1130 + 4 * 7));
     void *avant = PTR(PTR(img, 0x100), 0x20); u32 coins[4]; copier(coins, &U32(img, 0x150), 16);
     u8 visible = U8(img, 0xb0), alpha = U8(img, 0xb2); U8(img, 0xb0) = 1; U8(img, 0xb2) = 255;   /* le jeu efface la mini-carte a l'arrivee */
     J2DFillBox(-40, -20, 720, 500, &fond);
@@ -96,4 +95,4 @@ static void dessinerPage(void *r2d) {
 
 //@bl 0x80126638 pageDessin
 //@ddd 0x80354fa8 pageDessin
-void pageDessin(void *r2d) { if (actif && page == 1 && gRACE2D) dessinerPage(r2d); else dessinResultat(r2d); }
+void pageDessin(void *r2d) { if (actif && page == 1 && gRACE2D) dessinerClassement(r2d); else dessinResultat(r2d); }

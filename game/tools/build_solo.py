@@ -4,13 +4,13 @@ Directives in the C comments:  //@bl 0xADR fonction   //@b 0xADR fonction   //@m
 import sys,os,re,struct,subprocess,glob
 B=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,B+'/tools'); import ppcdis as P
 T=B+'/build/obj'; os.makedirs(T,exist_ok=True); BASE=0x803ec140; ARENE=0x80420000
-Z=['uv','run','-q','--no-project','--with','ziglang','python','-m','ziglang']
+Z=['uv','run','-q','--no-project','--with','ziglang==0.17.1','python','-m','ziglang']
 def sh(*a):
     r=subprocess.run(a,capture_output=True,text=True)
     if r.returncode: sys.exit((r.stderr+r.stdout)[:6000])
     return r.stdout
 sh('uv','run','-q','--no-project','--with','pillow','--with','numpy','python',B+'/tools/digits.py',P.DISC+'/files',B+'/build/chiffres.inc')
-src=sorted(glob.glob(B+'/src/*.c')); objs=[]; O={'--karts':'12','--paquet':'8'}
+src=sorted(glob.glob(B+'/src/*.c')); objs=[]; O={'--karts':'8','--paquet':'8'}
 for q in O:
     if q in sys.argv: i=sys.argv.index(q); O[q]=str(int(sys.argv[i+1])); del sys.argv[i:i+2]
 assert 8<=int(O['--karts'])<=8+24*int(O['--paquet']) and 1<=int(O['--paquet'])<=8,'nombre de karts hors limites'

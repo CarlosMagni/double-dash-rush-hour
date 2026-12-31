@@ -36,28 +36,34 @@ int ici(void) { return actif && gRCM == rcmA && !dansB; }
 
 static void creerPaquet(void *rcm);
 static void creer(void *rcm) {
-    void *info = PTR(rcm, 0x38); int reste = nbKarts - 8; vues = S16(info, 0x20);
+    void *info = PTR(rcm, 0x38); int reste = (EN_LIGNE ? nbEnLigne : nbKarts) - 8; vues = S16(info, 0x20);
     actif = 0; nPaquets = 0; nbCrees = 8; page = 0;
     OSReport("[12] course : %d karts, %d camera, place libre %d Ko\n", S16(info, 0x1c), vues, placeLibre(PTR(rcm, 0x28)) >> 10);
-    if (S16(info, 0x1c) != 8 || vues < 1 || vues > 2 || reste <= 0 || EN_LIGNE) return;
+    if (S16(info, 0x1c) != 8 || vues < 1 || vues > 2 || reste <= 0) return;
     preparerChiffres();
     rcmA = rcm;
+#ifdef DDD
+    enLigne = EN_LIGNE; suivi = 0;
+#ifndef ESSAI_TRAJ
+    if (enLigne)
+#endif
+    if (!suivrePret()) return;
+#endif
+    u32 t0 = tb(); debuterPersos(info); garage(1);
     for (pq = paquets; reste > 0 && pq < paquets + MAX_PAQUETS; pq++) {
         NB = reste < PAR_PAQUET ? reste : PAR_PAQUET; pq->premier = nbCrees - 8;
         if (placeLibre(PTR(rcm, 0x28)) < 1024 * (1024 + 340 * NB)) { OSReport("[12] plus de place : arret a %d karts\n", nbCrees); break; }
         creerPaquet(rcm); reste -= NB; nbCrees += NB; nPaquets++;
         OSReport("[12] paquet %d cree : %d karts, libre %d Ko\n", nPaquets, nbCrees, placeLibre(PTR(rcm, 0x28)) >> 10);
     }
-    pq = paquets; actif = nPaquets > 0;
+    garage(0); pq = paquets; actif = nPaquets > 0; OSReport("[12] %d karts crees en %d us\n", nbCrees - 8, (tb() - t0) * 2 / 81);
 }
 static void creerPaquet(void *rcm) {
     void *info = PTR(rcm, 0x38); int i;
     bCtrl = bFeel = 0;
     copier(infoB, info, 0x2a0); S16(infoB, 0x1c) = NB; S16(infoB, 0x1e) = 0; S16(infoB, 0x110) = S16(infoB, 0x112) = -1;
     for (i = 0; i < 8; i++) { S16(infoB, 0xf0 + 2 * i) = i; S16(infoB, 0x100 + 2 * i) = 0; }
-    for (i = 0; i < NB; i++) { char *k = (char *)infoB + 0x30 + 0x18 * i; int rang = pq->premier + i; /* memes duos que les 8 du jeu ; une fois sur deux, l'equipier conduit */
-        copier(k, (char *)info + 0x30 + 0x18 * ((rang + 4) & 7), 0x18); U32(k, 4) = U32(k, 0xc) = U32(k, 0x14) = 0;
-        if (!(rang & 8)) { u32 pilote = U32(k, 8); U32(k, 8) = U32(k, 0x10); U32(k, 0x10) = pilote; } }
+    for (i = 0; i < NB; i++) persoSuivant((char *)infoB + 0x30 + 0x18 * i); /* persos.c */
     copier(rcmB, rcm, 0x100); PTR(rcmB, 0x38) = infoB;
     for (i = 0; i < 8; i++) U32(rcmB, 0x48 + 4 * i) = U32(rcmB, 0x68 + 4 * i) = 0;
     void *rdA = PTR(rcm, 0x1c); copier(drawerB, rdA, 0x64); U32(drawerB, 0x40) = NB; PTR(rcmB, 0x1c) = drawerB;
@@ -65,7 +71,7 @@ static void creerPaquet(void *rcm) {
     { u32 *s = rival; const u32 *q[4] = {(u32 *)0x803d2b94, (u32 *)0x803d42d4, (u32 *)0x803d4328, (u32 *)0x803d5f48}; const int n[4] = {0x12c / 4, 4, 4, 6}; for (i = 0; i < 4; i++) for (int k = 0; k < n[i]; k++) *s++ = q[i][k]; }
     zero(pq->decor, sizeof pq->decor); zero(pq->objets, sizeof pq->objets); for (i = 0; i < 8; i++) pq->attente[i] = -1; /* aucun lancer avant le decompte : la reserve d'objets n'est pas encore prete */
     zero(leurreObjets, sizeof leurreObjets); for (i = 0; i < 16; i++) { PTR(leurreObjets, 0x35c + 4 * i) = tirageVide; U32(leurreObjets, 0x24c + 8 * i) = 0x10; }
-    entrer(); U32(0x803d5f58, 0) = 0; gFEEL = 0; U8(gPILOTES, 0x7f4) = 0;
+    entrer(); U32(0x803d5f58, 0) = 0; gFEEL = 0; U8(gPILOTES, 0x7f4) = 0; chargerCous(G(0x803d5ee8));
     kd = nouveau(NB * 0x178); PTR(drawerB, 0x44) = kd; char *kdA = PTR(rdA, 0x44);
     for (i = 0; i < NB; i++) { ctKartDrawer(kd + i * 0x178); creerDrawer(kd + i * 0x178, i, vues, U16(kdA, 0x1a), 0); }
     for (i = 0; i < NB; i++) {
@@ -107,7 +113,7 @@ void apresReset(void) {
 //@bl 0x80188aac apresDynamique
 void apresDynamique(void) {
     if (!ici()) return;
-    CHAQUE { entrer(); DynamicsStage1(bCtrl); S16(infoB, 0x20) = 0; DynamicsStage2(bCtrl); S16(infoB, 0x20) = vues; DoLod(bCtrl); sortir(); }
+    CHAQUE { entrer(); DynamicsStage1(bCtrl); if (suivi) suivre(); S16(infoB, 0x20) = 0; DynamicsStage2(bCtrl); S16(infoB, 0x20) = vues; DoLod(bCtrl); sortir(); }
 }
 
 void setForceGoal(void *);                  JEU(setForceGoal, 0x80185928)
@@ -134,11 +140,19 @@ void rangs(void *rcm) {
     { void *moi = PTR(rcm, 0x48); if (!U8(moi, 0x29) && U32(moi, 0x84) > 2000 && U32(moi, 0x84) < 20000) setForceGoal(moi); }
     if (image % 600 == 0) OSReport("[12] essai fin, image %d, karts en plus %d\n", image, actif);
 #endif
-    if (!ici()) return;
+    if (!ici() || suivi) return;
     CHAQUE { entrer(); if (U8(PTR(rcm, 0x18), 0x28)) checkKart(rcmB); checkRank(rcmB); sortir(); }
     classer();
     if (image % 120 == 0) OSReport("[12] chocs croises %d, rang joueur %d\n", chocs, rangVrai[0]);
     releve();
+}
+
+/* En ligne, DDD n'appelle plus calcRace : meme travail, a chaque image simulee. */
+//@bl 0x80188b10 rangsSuivi
+void rangsSuivi(void *rcm) {
+    checkKart(rcm); if (!suivi || !ici()) return;
+    CHAQUE { entrer(); checkKart(rcmB); checkRank(rcmB); sortir(); }
+    classer(); bornerA(); releve(); releveSuivi();
 }
 
 //@bl 0x80188bdc avantUpdate
@@ -199,7 +213,7 @@ static void caser(int c, void *ctrl, int k) {
     copier((char *)ctrlPaire + 0xc0 + 16 * c, (char *)ctrl + 0xc0 + 16 * k, 16);
     copier((char *)ctrlPaire + 0x140 + 8 * c, (char *)ctrl + 0x140 + 8 * k, 8);
 }
-static void croiser(void *moi, int nMoi, void *lui, int nLui) {
+static void croiser(void *moi, int nMoi, void *lui, int nLui, int premier) { /* premier : numero du premier kart de lui, si c'est un paquet */
     u8 avant = dansB; void *ctrl = gCTRL;
     U32(ctrlPaire, 0x22c) = 2; U32(ctrlPaire, 0x224) = U32(ctrl, 0x224);
     for (int i = 0; i < nMoi; i++) for (int j = 0; j < nLui; j++) {
@@ -208,7 +222,7 @@ static void croiser(void *moi, int nMoi, void *lui, int nLui) {
         if (x * x + y * y + z * z > 500.0f * 500.0f) continue;
         u8 na = U8(a, 0x5b3), nb = U8(b, 0x5b3); u32 vol[2] = {U32(a, 0x5b8), U32(a, 0x5bc)};
         caser(0, moi, i); caser(1, lui, j); U8(a, 0x5b3) = 0; U8(b, 0x5b3) = 1; gCTRL = ctrlPaire; dansB = 1;
-        if (CheckBodyHit(a, a, b)) chocs++;
+        if (CheckBodyHit(a, a, b)) { chocs++; if (avant && lui == aCtrl) choque(pq->premier + i); else if (!avant) choque(premier + j); }
         gCTRL = ctrl; dansB = avant; U8(a, 0x5b3) = na; U8(b, 0x5b3) = nb; U32(a, 0x5b8) = vol[0]; U32(a, 0x5bc) = vol[1];
     }
 }
@@ -217,8 +231,8 @@ static void croiser(void *moi, int nMoi, void *lui, int nLui) {
 //@b 0x802a00dc crochetChocs
 void chocsCroises(void) {
     int b = dansB; if (!b && !ici()) return;
-    if (b) croiser(bCtrl, NB, aCtrl, 8);
-    for (Paquet *q = paquets; q < paquets + nPaquets; q++) if (!b || q != pq) croiser(b ? bCtrl : gCTRL, b ? NB : 8, q->ctrl, q->n);
+    if (b) croiser(bCtrl, NB, aCtrl, 8, 0);
+    for (Paquet *q = paquets; q < paquets + nPaquets; q++) if (!b || q != pq) croiser(b ? bCtrl : gCTRL, b ? NB : 8, q->ctrl, q->n, q->premier);
 }
 __asm__(".globl crochetChocs\ncrochetChocs: bl chocsCroises\n li 24, 0\n b suiteChocs\n"); JEU(suiteChocs, 0x802a00e0)
 
@@ -227,6 +241,13 @@ __asm__(".globl crochetChocs\ncrochetChocs: bl chocsCroises\n li 24, 0\n b suite
 u8 rangAffiche[8];
 __asm__(".globl crochetRang\ncrochetRang: stwu 1, -16(1)\n stw 12, 8(1)\n mfcr 0\n stw 0, 12(1)\n lwz 0, 0x88(3)\n lis 12, actif@ha\n lbz 12, actif@l(12)\n cmpwi 12, 0\n beq 1f\n"
     " lha 0, 2(3)\n lis 12, rangAffiche@ha\n addi 12, 12, rangAffiche@l\n lbzx 0, 12, 0\n1: lwz 12, 12(1)\n mtcrf 0xff, 12\n lwz 12, 8(1)\n addi 1, 1, 16\n blr\n"); /* sans karts en plus : le rang du jeu, tel quel */
+
+#ifdef ESSAI_COURSE /* essai : force le circuit (ECourseID) et la cylindree 150 : en 50, Luigi Circuit a un mur au milieu */
+//@essai ESSAI_COURSE b 0x801cebac essaiCourse
+#define TEXTE(x) TEXTE2(x)
+#define TEXTE2(x) #x
+__asm__(".globl essaiCourse\nessaiCourse: lis 5, 0x803c\n li 0, 2\n stw 0, -0x4d74(5)\n li 3, " TEXTE(ESSAI_COURSE) "\n li 4, 2\n .long 0x9421fff0\n b suiteCourse\n"); JEU(suiteCourse, 0x801cebb0)
+#endif
 
 #ifdef ESSAI_DUO /* essai : force deux joueurs en ecran partage */
 void *ctRaceMgr(void *, void *info);       JEU(ctRaceMgr, 0x80186824)

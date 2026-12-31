@@ -7,14 +7,14 @@
 *Mario Kart: Double Dash!!* a ses 8 karts inscrits en dur à environ 1 700 endroits. Rush Hour n'en modifie aucun. Il fait tourner au jeu **jusqu'à 13 courses en même temps sur la même piste, et les soude en une seule**.
 
 - **100 vrais karts.** Chacun a la physique et l'IA du jeu. Ils vous rentrent dedans, lancent des carapaces, et comptent dans votre position, sur la mini-carte et dans le classement.
-- **En solo ou en écran partagé.** Choisissez de 8 à 100 karts, dans le menu du jeu.
-- **En ligne avec des amis.** Des bots remplissent la salle jusqu'à 8 karts, sur un protocole réseau qui ignore tout des bots. Davantage de karts, c'est [en cours](#où-ça-en-est).
+- **Vous choisissez combien**, de 8 à 100, sur un écran qui a l'air de faire partie du jeu. En solo ou en écran partagé.
+- **En ligne avec des amis.** Des bots remplissent la salle, sur un protocole réseau qui ignore tout des bots. Chez nous, on roule à **24 karts en ligne** ; cette partie n'est [pas encore dans ce dépôt](#24-karts-en-ligne).
 
 ```bash
 python3 rush-hour.py solo "votre jeu.iso"     # votre disque européen, et Dolphin
 ```
 
-![Classement d'une course à 24 karts](docs/images/results-24-karts.jpg)
+![L'écran qui demande combien de karts vous voulez](docs/images/choose-karts.jpg)
 
 *[English version](README.md) · [Comment ça marche](docs/how-it-works.md)*
 
@@ -23,8 +23,8 @@ python3 rush-hour.py solo "votre jeu.iso"     # votre disque européen, et Dolph
 |  | Solo et écran partagé | En ligne |
 |---|---|---|
 | **Vous jouez à** | le jeu d'origine, dans Dolphin | [Double Dash Deluxe](https://mkdd.org/wiki/Double_Dash_Deluxe) (DDD), dans Dolphin |
-| **Rush Hour ajoute** | jusqu'à 92 karts conduits par l'IA du jeu | un serveur qui remplit la salle avec des bots, jusqu'à 8 karts |
-| **Combien de karts** | de 8 à 100, au choix sur l'écran des coupes | 8 pour l'instant, davantage [en cours](#où-ça-en-est) |
+| **Rush Hour ajoute** | jusqu'à 92 karts conduits par l'IA du jeu | un serveur qui remplit la salle avec des bots |
+| **Combien de karts** | de 8 à 100 | 8 pour l'instant, [24 à venir](#24-karts-en-ligne) |
 | **Il faut** | votre disque européen | DDD 1.0-beta.95, un mod communautaire qui ajoute le jeu en ligne |
 | **Commande** | `rush-hour.py solo` | `rush-hour.py server`, pour l'hôte seulement |
 
@@ -40,7 +40,11 @@ python3 rush-hour.py solo "chemin/vers/votre jeu.iso"
 
 La commande construit le mod, puis lance le jeu. Il faut environ 1,5 Go de place, surtout pour le compilateur et une copie du jeu. Votre disque est seulement lu, jamais modifié, et les fois suivantes vous pouvez omettre son chemin.
 
-En Grand Prix, sur l'écran des coupes, poussez le **stick C ou la croix à gauche ou à droite** pour choisir le nombre de karts : 8, 12, 16, 20, 24, 32, 48, 64 ou 100. Le départ est à 12. À 8, vous retrouvez le jeu d'origine.
+En Grand Prix, une fois vos personnages et votre kart choisis, le jeu demande **combien de karts** vous voulez. Poussez le stick à gauche ou à droite, et gardez-le poussé pour aller plus vite. Le départ est à 8, c'est-à-dire le jeu d'origine.
+
+Les karts ajoutés prennent les personnages et les karts que personne n'a encore : 20 personnages différents sur les 10 premiers karts, et 21 karts différents dans une course à 21.
+
+![Classement d'une course à 24 karts](docs/images/results-24-karts.jpg)
 
 ## Jouer en ligne avec des amis et des bots
 
@@ -61,34 +65,50 @@ address = adresse.du.serveur:3549
 publickey = la clé publique affichée par le serveur
 ```
 
-**3. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »), en Versus sans équipes. Il y a six bots par défaut : à deux, vous êtes donc 8.
+**3. Jouez.** Choisissez le serveur, puis une salle mondiale (« worldwide »), en Versus sans équipes. Les bots complètent toujours la salle à 8 karts : sept si vous êtes seul, six si vous êtes deux. Celui qui arrive prend la place d'un bot.
+
+### 24 karts en ligne
+
+![24 karts dans une course en ligne, vus de la dernière place](docs/images/online-24-karts.jpg)
+
+Ça marche : nous jouons sur deux MacBook en Wi-Fi à 24 karts, et les deux écrans montrent la même course. **Ce n'est pas encore utilisable depuis ce dépôt.** Les karts ajoutés suivent un trajet sur chaque circuit, et les nôtres ont été calculés à partir de courses conduites par d'autres joueurs, donc nous ne les publions pas. Le code est là (`game/src/reseau.c`, `canal.c`) ; des trajets roulés par l'IA du jeu les remplaceront.
 
 ## Plus de karts dans DDD
 
-C'est facultatif, et sans rapport avec les bots. Cela ajoute les karts en plus, jusqu'à 80, au Grand Prix hors ligne de DDD. En ligne, le mod se met en veille. Donnez le dossier qui contient son `boot.dol` :
+C'est facultatif. Cela ajoute les karts en plus, jusqu'à 80, au Grand Prix hors ligne de DDD. En ligne, le mod dit au serveur quels bots vous touchez. Donnez le dossier qui contient son `boot.dol` :
 
 ```bash
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" "chemin/vers/votre jeu.iso"
 python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" --undo   # retour à l'original
 ```
 
-Au-delà d'environ 40 karts, augmentez vous-même la vitesse du processeur émulé dans Dolphin (Configuration, Avancé).
+## Vitesse
+
+C'est la console émulée qui limite, pas votre ordinateur. Mesuré dans DDD sur un MacBook Air M4, en résolution x3 :
+
+| Karts | Normal | Processeur émulé x2 | x3 |
+|---|---|---|---|
+| 24 | 60 images/s | | 60 images/s |
+| 48 | 55 images/s | 60 images/s | |
+| 80 | 33 images/s | 56 images/s | 60 images/s |
+
+`rush-hour.py solo` s'en occupe tout seul. Pour DDD, faites-le dans Dolphin : Configuration, Avancé, forcer la vitesse du processeur émulé, 300 %. Cela ne coûte rien dans les petites courses : à 24 karts, l'ordinateur travaille autant avec que sans.
 
 ## Où ça en est
 
 | | Solo, écran partagé | DDD hors ligne | DDD en ligne |
 |---|---|---|---|
-| Karts en plus qui roulent et vous rentrent dedans | oui, 100 | oui, testé jusqu'à 48 | en cours |
-| Karts en plus touchés par les objets, qui lancent carapaces et bananes | oui | oui | en cours |
-| Position au-delà de 8, têtes sur la mini-carte | oui | oui | en cours |
-| Classement avec tous les karts | oui | oui | en cours |
-| Bots qui remplissent la salle jusqu'à 8 | | | oui |
-| Bots qui s'arrêtent quand on les tape | | | pas encore fiable |
+| Karts | de 8 à 100 | de 8 à 80 | 8, [24 à venir](#24-karts-en-ligne) |
+| Karts en plus qui roulent, vous rentrent dedans, se font toucher, lancent carapaces et bananes | oui | oui | |
+| Position au-delà de 8, têtes sur la mini-carte, classement avec tous les karts | oui | oui | |
+| Bots qui complètent toujours la salle à 8 | | | oui |
+| Bots qui s'arrêtent quand on les tape | | | oui, pour les joueurs qui ont le mod |
 
 Limites connues :
 
 - Version européenne seulement (GM4P01), et dans Dolphin seulement. Une vraie GameCube n'a ni la mémoire ni la vitesse.
-- Vitesse : `solo` accélère tout seul le processeur émulé. Rendu graphique coupé, la pleine vitesse a été mesurée jusqu'à 64 karts. À 100, le jeu ralentit.
+- À 100 karts, en solo seulement, le jeu ralentit. À 3 ou 4 joueurs sur le même écran, il n'y a pas de karts en plus.
+- La carapace bleue ne regarde que les 8 karts d'origine, et les objets sont tirés comme si ces 8 étaient seuls. Les deux sont corrigés dans notre prochaine version.
 - Les karts en plus lancent carapaces et bananes tout seuls, sans ramasser de boîtes à objets. Une étoile ne les renverse pas.
 - Développé et testé sur Mac. Linux devrait marcher, Windows n'est pas testé.
 

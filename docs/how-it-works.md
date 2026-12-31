@@ -35,9 +35,13 @@ Whatever happens *between* packs does not exist in the game, as each pack is alo
 | `nombre.c` | starting grid that follows the track, memory, speed measurements |
 | `chiffres.c` | positions beyond 8th: the shapes come from the digits of your disc, 9 is an upside-down 6 and 0 is drawn |
 | `carte.c` | heads on the minimap |
-| `choix.c` | number of karts on the cup screen |
+| `persos.c` | who drives what: characters and karts that nobody has yet come first |
+| `page.c`, `choix.c`, `dessin.h` | the "how many karts" screen, drawn with the pictures of your disc, and where it opens |
 | `classement.c` | results page with every kart |
 | `enligne.c` | what changes inside Double Dash Deluxe |
+| `canal.c` | online: the number of karts, carried by a spare part of the vote |
+| `reseau.c` | online: keeps the added karts in the same place on every screen |
+| `coups.c` | online: tells the server which bot you have just hit |
 
 The comments in the code are in French for now.
 
@@ -55,7 +59,23 @@ The game normally gets 24 MB of memory. Each added kart takes about 320 KB, so t
 
 DDD checks that your disc is untouched, so nothing can be changed there. `game/tools/build_online.py` works on a copy of its `boot.dol` instead. Half of the added code, and all the data of the added karts, go to the second memory of the Wii, which has room to spare.
 
-In an online room, the mod does not create any pack: the game runs exactly the way DDD wants.
+## More than 8 karts online
+
+The protocol of DDD carries 8 karts, no more. So the added karts never travel on the network: each console computes them, and they must end up in the same place everywhere.
+
+```mermaid
+flowchart LR
+  F["Frame counter of the race<br/>shared by everybody"] --> P["Place of kart 17<br/>on the route, right now"]
+  R["Same route<br/>on every console"] --> P
+  P --> A["Console A<br/>game physics, pulled to that place"]
+  P --> B["Console B<br/>game physics, pulled to that place"]
+```
+
+All consoles in a race already share a frame counter. From it, from the course and from the number of a kart, every console finds the same place on the same route. The kart is driven by the game's physics, so it still slides, jumps and gets hit, and it is gently pulled back to its place. Between two games side by side, half of the measurements were within 1 unit and 99 % within 100; two neighbours on the grid are 333 units apart.
+
+The number of karts is chosen before the race and travels with the vote, in a byte that DDD already sends. If one player does not have the mod, everybody gets 8 karts.
+
+Without the route file, which is [not published yet](../README.md#24-karts-online), online rooms stay at 8 karts.
 
 ## Bots online
 

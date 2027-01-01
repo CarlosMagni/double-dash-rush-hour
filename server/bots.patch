@@ -2132,7 +2132,7 @@ index 91abb17..bc51281 100644
          options, &config, &update, &courses, &server_k, shards, senders, receiver, state_path,
      )?;
 diff --git a/server/src/room.rs b/server/src/room.rs
-index 5540ab5..c09b4d7 100644
+index 5540ab5..46decad 100644
 --- a/server/src/room.rs
 +++ b/server/src/room.rs
 @@ -11,15 +11,18 @@ use anyhow::{Context, Result};
@@ -2543,7 +2543,7 @@ index 5540ab5..c09b4d7 100644
          }
      }
  }
-@@ -1414,3 +1595,376 @@ pub struct RaceClient {
+@@ -1414,3 +1595,378 @@ pub struct RaceClient {
  }
  
  pub type Inputs = heapless::Vec<Vec<u16>, MAX_KART_PLAYER_COUNT>;
@@ -2889,7 +2889,9 @@ index 5540ab5..c09b4d7 100644
 +        if bots::test_tracks().is_none() {
 +            return;
 +        }
-+        let courses = include_bytes!("bin/courses.bin").as_chunks().0;
++        // Hashes of the original courses, not in the repository.
++        let Ok(courses) = std::fs::read("src/bin/courses.bin") else { return };
++        let courses = courses.as_chunks().0;
 +        let pack = Pack::new(courses, &(0..16).collect()).unwrap();
 +        assert!(bots::has_track(pack.hash(), 0));
 +        // The last one has nobody with the patch: the speed of the configuration.

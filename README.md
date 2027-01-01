@@ -78,13 +78,28 @@ python3 rush-hour.py online "path/to/Double Dash Deluxe" --undo   # back to the 
 
 ![24 karts in an online race, seen from the last place](docs/images/online-24-karts.jpg)
 
-The game asks for the number of karts just before the vote for the course, from 8 to 24. If several players change it, the largest number wins. We play this way on two MacBooks over Wi-Fi.
+The first player of the room chooses the number of karts, from 8 to 24, and how good the bots are; the others go straight to the vote for the course. We play this way on two MacBooks over Wi-Fi.
 
 **Everybody needs the same version of the mod.** If one player has DDD without it, the race simply has 8 karts. If two players have different versions, the added karts will not be in the same place on their screens.
 
 ## More karts in the offline races of DDD
 
 With the same mod installed (step 3 above), the offline Grand Prix of DDD takes up to 80 karts.
+
+## Bots and difficulty
+
+With DDD, the screen that asks for the number of karts also sets the bots, with up and down:
+
+![The screen with the number of karts and the level of the bots](docs/images/choose-level.jpg)
+
+| Level | What you race against |
+|---|---|
+| Original | the game's own AI, offline only |
+| Easy, Medium, Hard, Expert | bots that follow the route of good players, at 80, 85, 88 or 90 % of their pace. The best one is at that level, the last ones far behind. Offline, in 150cc only |
+
+It is not linear: 85 is easy, 88 is a real fight, 90 is very hard.
+
+With more than 8 karts, everything counts all of them: items depend on your real position, the blue shell goes for the real leader, and in DDD the cup gives points for your place among everybody.
 
 ## Speed
 
@@ -113,7 +128,6 @@ Known limits:
 - Only the European version (GM4P01), and only in Dolphin. A real GameCube has neither the memory nor the speed.
 - Online, the items of a player hit the added karts on that player's screen; on the others, the kart that was hit keeps going, then everything falls back into place.
 - 100 karts, solo only, slow down. With 3 or 4 players on one screen, there are no extra karts.
-- The blue shell only looks at the 8 original karts, and items are drawn as if those 8 were alone. Both are fixed in our next version.
 - The extra karts throw shells and bananas on their own, without picking up item boxes. A star does not knock them over.
 - Developed and tested on a Mac. Linux should work, Windows is untested.
 

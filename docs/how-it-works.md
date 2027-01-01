@@ -73,7 +73,7 @@ flowchart LR
 
 All consoles in a race already share a frame counter. From it, from the course and from the number of a kart, every console finds the same place on the same route. The kart is driven by the game's physics, so it still slides, jumps and gets hit, and it is gently pulled back to its place. Between two games side by side, half of the measurements were within 1 unit and 99 % within 100; two neighbours on the grid are 333 units apart.
 
-The number of karts is chosen before the race and travels with the vote, in a byte that DDD already sends. If one player does not have the mod, everybody gets 8 karts.
+The number of karts and the level of the bots are chosen by the first player of the room and travel with the vote, in a byte that DDD already sends. If one player does not have the mod, everybody gets 8 karts.
 
 The routes are in `game/tools/loops.bin`: one smooth lap per course, computed from races of Double Dash Deluxe players, plus the width that karts really use. Positions only, no names. Thanks to them.
 

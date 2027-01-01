@@ -78,13 +78,28 @@ python3 rush-hour.py online "chemin/vers/Double Dash Deluxe" --undo   # retour �
 
 ![24 karts dans une course en ligne, vus de la dernière place](docs/images/online-24-karts.jpg)
 
-Le jeu demande le nombre de karts juste avant le vote pour le circuit, de 8 à 24. Si plusieurs joueurs le changent, le plus grand nombre l'emporte. Nous jouons comme ça sur deux MacBook en Wi-Fi.
+Le premier joueur de la salle choisit le nombre de karts, de 8 à 24, et le niveau des bots ; les autres passent directement au vote pour le circuit. Nous jouons comme ça sur deux MacBook en Wi-Fi.
 
 **Tout le monde doit avoir la même version du mod.** Si un joueur a DDD sans le mod, la course se fait simplement à 8 karts. Si deux joueurs ont des versions différentes, les karts ajoutés ne seront pas au même endroit sur leurs écrans.
 
 ## Plus de karts dans les courses hors ligne de DDD
 
 Avec le même mod installé (étape 3 ci-dessus), le Grand Prix hors ligne de DDD accepte jusqu'à 80 karts.
+
+## Bots et difficulté
+
+Avec DDD, l'écran qui demande le nombre de karts règle aussi les bots, avec haut et bas :
+
+![L'écran avec le nombre de karts et le niveau des bots](docs/images/choose-level.jpg)
+
+| Niveau | Contre qui vous roulez |
+|---|---|
+| Original | l'IA du jeu, hors ligne seulement |
+| Facile, Moyen, Difficile, Expert | des bots qui suivent le trajet de bons joueurs, à 80, 85, 88 ou 90 % de leur allure. Le meilleur est à ce niveau, les derniers loin derrière. Hors ligne, en 150 cm³ seulement |
+
+Ce n'est pas linéaire : 85 est facile, 88 est une vraie bagarre, 90 est très dur.
+
+Au-delà de 8 karts, tout tient compte de tout le monde : les objets dépendent de votre vraie place, la carapace bleue vise le vrai premier, et dans DDD la coupe donne les points de votre place parmi tous les karts.
 
 ## Vitesse
 
@@ -113,7 +128,6 @@ Limites connues :
 - Version européenne seulement (GM4P01), et dans Dolphin seulement. Une vraie GameCube n'a ni la mémoire ni la vitesse.
 - En ligne, les objets d'un joueur touchent les karts ajoutés sur son écran ; sur les autres, le kart touché continue, puis tout se recale.
 - À 100 karts, en solo seulement, le jeu ralentit. À 3 ou 4 joueurs sur le même écran, il n'y a pas de karts en plus.
-- La carapace bleue ne regarde que les 8 karts d'origine, et les objets sont tirés comme si ces 8 étaient seuls. Les deux sont corrigés dans notre prochaine version.
 - Les karts en plus lancent carapaces et bananes tout seuls, sans ramasser de boîtes à objets. Une étoile ne les renverse pas.
 - Développé et testé sur Mac. Linux devrait marcher, Windows n'est pas testé.
 

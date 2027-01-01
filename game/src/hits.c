@@ -1,6 +1,7 @@
+/* Online: tells the server which bot the player has just hit. (Comments below are in French.) */
 /* En ligne : dit au serveur quel bot un kart LOCAL vient de toucher. Le protocole de DDD a deja les champs (hit_counter, hit_kind, hit_kart), laisses a 0.
    Seul le Mac dont le kart a lance l'objet, ou percute, le signale : jamais deux fois le meme coup. */
-#include "douze.h"
+#include "core.h"
 #ifdef DDD
 #define CLIENT_COURSE G(0x8080fd50)                    /* RaceClient::s_instance */
 #define KART_LIGNE(i) ((u8 *)0x8080fbf8 + 0x98 + 16 * (i))  /* OnlineInfo::m_karts : +0 local, +3 nom */
@@ -19,7 +20,7 @@ static void coup(u32 lanceur, u32 kart, int genre) {
     OSReport("[12] coup %d : kart %d touche bot %d, genre %x, image %d\n", notes, lanceur, kart, genre, U32(gRCM, 0x24) + 360);
 }
 
-/* KartGame::ItemWatchMan : le jeu l'appelle une fois par kart mis en accident par un objet (objets.c). */
+/* KartGame::ItemWatchMan : le jeu l'appelle une fois par kart mis en accident par un objet (items.c). */
 void coupObjet(void *jeu, void *o) { if (o) { void *corps = PTR(jeu, 0); coup(U32(o, 0x120), NUMERO(corps), (U32(o, 0x7c) & 15) << 4 | (U32(corps, 0x584) & 15)); } }
 
 /* KartBody::RigidReflectionPower : deux karts se touchent, a chaque image de contact. */
@@ -35,8 +36,8 @@ static void percute(void *a, void *b) {
 }
 //@enligne bl 0x80299e8c heurt
 int heurt(void *moi, void *a, void *b, f32 *x, f32 *y) {
-    if (!dansB && a && b) {                            /* dansB : un kart en plus est dans la paire, et croiser() (douze.c) l'a renumerotee 0 et 1. Ce ne sont pas les karts 0 et 1 du serveur */
-        if (EN_LIGNE && CLIENT_COURSE) { percute(a, b); percute(b, a); } else heurtA(NUMERO(a), NUMERO(b));   /* reseau.c */
+    if (!dansB && a && b) {                            /* dansB : un kart en plus est dans la paire, et croiser() (core.c) l'a renumerotee 0 et 1. Ce ne sont pas les karts 0 et 1 du serveur */
+        if (EN_LIGNE && CLIENT_COURSE) { percute(a, b); percute(b, a); } else heurtA(NUMERO(a), NUMERO(b));   /* network.c */
     }
     return forceChoc(moi, a, b, x, y);
 }
@@ -48,7 +49,7 @@ u8 donner(void *mgr, u32 genre, u32 kart, u32 perso, int, int); JEU(donner, 0x80
 #define VIRTUEL(o, n) PTR(PTR(o, 0), n)
 void *naitre(void *mgr, u32 genre, f32 *p, f32 *v);    JEU(naitre, 0x8020926c)
 void calmer(void *objet);                              JEU(calmer, 0x80215e78)
-static void tirer(void *mgr, char *moi) {              /* carapace lachee par le kart 0 : comme lancer() d'objets.c, initRelease du jeu fait la vitesse */
+static void tirer(void *mgr, char *moi) {              /* carapace lachee par le kart 0 : comme lancer() d'items.c, initRelease du jeu fait la vitesse */
     f32 v[3] = {0, 0, 0}, p[3]; for (int j = 0; j < 3; j++) p[j] = F32(moi, 0x23c + 4 * j) + F32(moi, 0x118 + 16 * j) * 120 + (j == 1) * 30;
     char *o = naitre(mgr, ESSAI_COUPS, p, v); if (!o) return;
     U32(o, 0x118) = 2; U32(o, 0x11c) = 0; copier(o + 0x144, (void *)0x8035fdb0, 12); calmer(o);

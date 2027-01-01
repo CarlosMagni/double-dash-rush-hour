@@ -1,4 +1,5 @@
-#include "douze.h"
+/* Positions beyond 8th, drawn from the digits of the player's own disc. (Comments below are in French.) */
+#include "core.h"
 #include "../build/chiffres.inc" /* contours des chiffres, tires du disque par outils/chiffres.py, jamais dans git */
 
 /* Positions au-dela de 8 : le jeu n'a que 8 panneaux. Il garde le panneau 8, on change son image et ses teintes.
@@ -77,11 +78,11 @@ void preparerChiffres(void) { /* a chaque course a plus de 8, avant les paquets,
     suffixe(m->cent, 128, langue, .55f, 119, 14, 107);
     zero(m->tex, sizeof m->tex); OSReport("[12] chiffres : %d Ko, %d ms\n", sizeof *m >> 10, (tb() - t0) / 40500);
 }
-/* Les memes chiffres en relief pour l'ecran du nombre de karts (page.c) : 40 ms piece, donc faits a la demande, et rendus au tas des que l'ecran se ferme. */
+/* Les memes chiffres en relief pour l'ecran du nombre de karts (screen.c) : 40 ms piece, donc faits a la demande, et rendus au tas des que l'ecran se ferme. */
 void rendre(void *);                       JEU(rendre, 0x800157a8)     /* operator delete */
 static void *brut; static u16 prets; static u8 tetes[10][32];
 void ouvrirChiffres(void) {
-    prets = 0; brut = 0; OSReport("[12] page : %d Ko libres\n", placeLibre(G(0x803d4aa4)) >> 10); if (placeLibre(G(0x803d4aa4)) < 640 * 1024) return;   /* pas la place : page.c garde les chiffres de Kart2DCommon */
+    prets = 0; brut = 0; OSReport("[12] page : %d Ko libres\n", placeLibre(G(0x803d4aa4)) >> 10); if (placeLibre(G(0x803d4aa4)) < 640 * 1024) return;   /* pas la place : screen.c garde les chiffres de Kart2DCommon */
     brut = nouveau(sizeof *m + 31); m = (void *)((char *)brut + (-(unsigned long)brut & 31));
 }
 void fermerChiffres(void) { if (brut) rendre(brut); brut = 0; }

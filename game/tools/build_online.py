@@ -18,8 +18,8 @@ def gonfler(a): d=zlib.decompressobj(-15); return bytearray(d.decompress(bytes(b
 I0,D0=0x802d84a0,0x80800000; PI,PD=gonfler(0x809ab750),gonfler(0x809e4688)
 assert (len(PI),len(PD))==(0x82588,0x1a36c),'pas la version 1.0-beta.95'
 TXT,DAT=I0+len(PI)+31&~31,D0+len(PD)+31&~31
-HAUT=0x917c0000; LOIN=['chiffres','choix','classement','nombre','reseau','canal','page','persos']            # gros fichiers : code en MEM2, copie et rendu executable par online_boot.c
-src=sorted(glob.glob(B+'/src/*.c'))+[B+'/tools/online_boot.c']; objs=[]
+HAUT=0x917c0000; LOIN=['digits','menu','standings','grid','network','vote','screen','cast']            # gros fichiers : code en MEM2, copie et rendu executable par online_boot.c
+src=[B+f'/src/{x}.c' for x in 'vote minimap digits menu standings hits core ddd grid items screen cast network'.split()]+[B+'/tools/online_boot.c']; objs=[]
 for s in src:
     o=f'{T}/ddd-{os.path.basename(s)}.o'; objs.append(o)
     sh(*Z,'cc','-target','powerpc-freestanding-eabihf','-mcpu=750','-Oz','-DDDD',*[x for x in sys.argv[1:] if x.startswith('-D')],'-I'+B+'/src','-ffreestanding','-fno-builtin','-fno-pic','-fno-stack-protector','-fno-sanitize=all','-fno-unwind-tables','-fno-asynchronous-unwind-tables','-Wall','-Wno-unused','-Werror=implicit-function-declaration','-c',s,'-o',o)

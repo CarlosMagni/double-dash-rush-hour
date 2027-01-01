@@ -1,5 +1,6 @@
+/* Starting grid, memory and speed measurements. (Comments below are in French.) */
 /* Nombre de karts reglable : grille de depart des karts en plus, et releve de vitesse. */
-#include "douze.h"
+#include "core.h"
 
 u32 tb(void) { u32 t; __asm__ volatile("mftb %0" : "=r"(t)); return t; }
 

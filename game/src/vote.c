@@ -1,12 +1,13 @@
+/* Online: the number of karts and the level of the bots, carried by a spare part of the vote. (Comments below are in French.) */
 /* Nombre de karts et difficulte en ligne : voyagent dans l'octet "swapped" du vote (protocole 34 inchange ; le serveur rend le code du premier humain a tous).
    Octet = touche<<7 | code<<1 | swapped d'origine. code : 16 + 9 * niveau + (nombre - 8) / 2, nombre pair de 8 a 24, niveau de 0 a 3.
    Tout autre code = pas de greffe a jour en face : 0 pour le jeu d'origine, un bot ou un vote rempli par le serveur, 4 a 15 pour nos anciennes versions. */
-#include "douze.h"
+#include "core.h"
 #ifdef DDD
 static u8 recus[8] __attribute__((aligned(4))); u8 nbTouche; int nbEnLigne = 8, nivEnLigne = 2;
 #endif
 
-/* Au-dela de 24, le jeu en ligne sature (page.c). ORIGINAL n'existe pas en ligne : niveau 2. */
+/* Au-dela de 24, le jeu en ligne sature (screen.c). ORIGINAL n'existe pas en ligne : niveau 2. */
 int coder(int n, int niv) { n = n < 8 ? 8 : n > 24 ? 24 : n; return 16 + 9 * (niv < 0 ? 2 : niv) + (n - 8) / 2; }
 /* Meme calcul sur les deux Macs, sur le meme message. bot[i] : kart tenu par le serveur. Le premier humain decide ; 0 si un humain n'a pas de code valable : personne n'a de kart en plus. */
 int accord(const u8 *o, const u8 *bot, int karts) {

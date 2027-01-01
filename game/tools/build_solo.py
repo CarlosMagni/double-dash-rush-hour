@@ -10,7 +10,7 @@ def sh(*a):
     if r.returncode: sys.exit((r.stderr+r.stdout)[:6000])
     return r.stdout
 sh('uv','run','-q','--no-project','--with','pillow','--with','numpy','python',B+'/tools/digits.py',P.DISC+'/files',B+'/build/chiffres.inc')
-src=sorted(glob.glob(B+'/src/*.c')); objs=[]; O={'--karts':'8','--paquet':'8'}
+src=[B+f'/src/{x}.c' for x in 'vote minimap digits menu standings hits core ddd grid items screen cast network'.split()]; objs=[]; O={'--karts':'8','--paquet':'8'}
 for q in O:
     if q in sys.argv: i=sys.argv.index(q); O[q]=str(int(sys.argv[i+1])); del sys.argv[i:i+2]
 assert 8<=int(O['--karts'])<=8+24*int(O['--paquet']) and 1<=int(O['--paquet'])<=8,'nombre de karts hors limites'

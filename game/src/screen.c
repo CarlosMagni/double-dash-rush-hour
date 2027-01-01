@@ -1,9 +1,10 @@
+/* The "how many karts" screen, drawn with the pictures of the player's disc. (Comments below are in French.) */
 /* Ecran "combien de karts ?", avant le choix de la coupe (et du circuit en ligne) : stick gauche/droite, A valide, B revient. Dans DDD, haut/bas : la difficulte.
    Il cache toute la scene ; tant qu'il est ouvert, elle ne recoit aucune touche.
    Tout ce qu'on y voit est au jeu : son fond et son bandeau animes, des images de race2d.arc, toujours en memoire, et le panneau
    de courseselect.arc, que DDD charge aussi pour l'ecran du circuit (SceneFactory::loadData, MapSelect). */
-#include "douze.h"
-#include "dessin.h"
+#include "core.h"
+#include "draw.h"
 
 void setPort(void *port);                              JEU(setPort, 0x800270a0)     /* J2DOrthoGraph::setPort */
 void dessinerEcran(void *, f32 x, f32 y, void *port);  JEU(dessinerEcran, 0x80030f4c)  /* J2DScreen::draw */

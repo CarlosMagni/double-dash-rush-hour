@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tire des images du disque le contour des chiffres et des suffixes de position : digits.py <dossier files du disque> <sortie.inc>
-On ne garde que la face blanche, en polygones ; src/chiffres.c refait relief et contour, la lumiere reste donc dans le bon sens."""
+On ne garde que la face blanche, en polygones ; src/digits.c refait relief et contour, la lumiere reste donc dans le bon sens."""
 import sys,struct,os
 import numpy as np
 from PIL import Image,ImageFilter

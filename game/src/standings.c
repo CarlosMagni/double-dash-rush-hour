@@ -1,7 +1,8 @@
+/* Results page and cup points with every kart. (Comments below are in French.) */
 /* Classement de fin de course avec TOUS les karts : une page a nous, montree avant l'ecran de resultats du jeu (fige a 8 lignes).
    On se place devant l'appel a Result2D::calc et a Result2D::draw : dans le jeu, et dans le code en ligne de DDD (//@ddd). */
-#include "douze.h"
-#include "dessin.h"
+#include "core.h"
+#include "draw.h"
 
 void calcResultat(void *r2d, void *manette);           JEU(calcResultat, 0x8013a6d0)
 void dessinResultat(void *r2d);                        JEU(dessinResultat, 0x801399e0)
@@ -45,7 +46,7 @@ static void classerTous(void) {
     for (int i = 0; i < n; i++) if (i < 3 || ligne[ordre[i]].joueur) OSReport("[12] classement %d/%d : %d ms, joueur %d\n", i + 1, n, ligne[ordre[i]].temps, ligne[ordre[i]].joueur);
 }
 
-/* Points de la coupe, hors ligne. Le jeu ne classe que ses 8 karts : 5e sur 24, on recevait les 6 points du 3e. Ici la place parmi TOUS les karts : 10, 8, 6, 4, 3, 2, 1, puis rien ; les karts en plus marquent aussi (persos.c leur garde le meme equipage toute la coupe).
+/* Points de la coupe, hors ligne. Le jeu ne classe que ses 8 karts : 5e sur 24, on recevait les 6 points du 3e. Ici la place parmi TOUS les karts : 10, 8, 6, 4, 3, 2, 1, puis rien ; les karts en plus marquent aussi (cast.c leur garde le meme equipage toute la coupe).
    SequenceInfo : +0x94 courses finies, +0x298 points des 8, +0x2d8 leur ordre (les 3 premiers vont sur le podium), +0x328 + 0x1c*j temps du joueur j, +0x32c + 0x1c*j sa place. */
 #define SEQ ((char *)0x803bad54)
 void pointsJeu(char *seq);                             JEU(pointsJeu, 0x8013fd14)     /* SequenceInfo::setClrGPCourse */

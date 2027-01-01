@@ -1,5 +1,6 @@
+/* Heads of the added karts on the minimap. (Comments below are in French.) */
 /* Mini-carte : les tetes des karts en plus, dessinees juste avant celles des 8 du jeu (qui passent donc par-dessus, le joueur en dernier). */
-#include "douze.h"
+#include "core.h"
 
 void drawK2D(void *img, int plein, f32 x, f32 y, f32 l, f32 h);              JEU(drawK2D, 0x8012c7bc)
 void getMapPos(void *race2d, int sens, const f32 *pos, f32 *surCarte);       JEU(getMapPos, 0x8014e640)

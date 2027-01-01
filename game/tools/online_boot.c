@@ -1,4 +1,4 @@
-#include "douze.h"
+#include "core.h"
 /* Appele a la place de Patcher::Run : DDD voit encore tout MEM1 sans cache a 0xc0000000, et le jeu n'a pas demarre. */
 void patchsDDD(void);          JEU(patchsDDD, 0x80345e4c)
 void lancerDDD(void *);        JEU(lancerDDD, 0x80345f60)

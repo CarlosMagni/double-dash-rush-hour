@@ -1,4 +1,5 @@
-#include "douze.h"
+/* The heart of the mod: runs the game several times, 8 karts at a time, and makes one race of it. (Comments below are in French.) */
+#include "core.h"
 
 u8 dansB;
 u8 actif;
@@ -13,7 +14,7 @@ static void *aCtrl, *aFeel, *aObjets, *aDecor;
 static u32 leurreObjets[0x828 / 4], leurreDecor[0x4a4 / 4], tirageVide[8];
 static u32 image, chocs;
 extern u8 rangAffiche[8];
-u8 rangVrai[8];                       /* 1 a KARTS, montre par chiffres.c ; rangAffiche s'arrete a 8 pour le jeu */
+u8 rangVrai[8];                       /* 1 a KARTS, montre par digits.c ; rangAffiche s'arrete a 8 pour le jeu */
 static int vues;                      /* 1 joueur, ou 2 en ecran partage */
 
 void zero(void *d, u32 n) { u32 *a = d; for (n >>= 2; n; n--) *a++ = 0; }
@@ -66,7 +67,7 @@ static void creerPaquet(void *rcm) {
     bCtrl = bFeel = 0;
     copier(infoB, info, 0x2a0); S16(infoB, 0x1c) = NB; S16(infoB, 0x1e) = 0; S16(infoB, 0x110) = S16(infoB, 0x112) = -1;
     for (i = 0; i < 8; i++) { S16(infoB, 0xf0 + 2 * i) = i; S16(infoB, 0x100 + 2 * i) = 0; }
-    for (i = 0; i < NB; i++) persoSuivant((char *)infoB + 0x30 + 0x18 * i); /* persos.c */
+    for (i = 0; i < NB; i++) persoSuivant((char *)infoB + 0x30 + 0x18 * i); /* cast.c */
     copier(rcmB, rcm, 0x100); PTR(rcmB, 0x38) = infoB;
     for (i = 0; i < 8; i++) U32(rcmB, 0x48 + 4 * i) = U32(rcmB, 0x68 + 4 * i) = 0;
     void *rdA = PTR(rcm, 0x1c); copier(drawerB, rdA, 0x64); U32(drawerB, 0x40) = NB; PTR(rcmB, 0x1c) = drawerB;

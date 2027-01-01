@@ -30,20 +30,21 @@ Whatever happens *between* packs does not exist in the game, as each pack is alo
 
 | File in `game/src` | Role |
 |---|---|
-| `douze.c`, `douze.h` | creates the packs, swaps the pointers, bumps between packs, ranks everybody (*douze* means twelve: the first goal was 12 karts) |
-| `objets.c` | items that hit the added karts, and the shells and bananas they throw |
-| `nombre.c` | starting grid that follows the track, memory, speed measurements |
-| `chiffres.c` | positions beyond 8th: the shapes come from the digits of your disc, 9 is an upside-down 6 and 0 is drawn |
-| `carte.c` | heads on the minimap |
-| `persos.c` | who drives what: characters and karts that nobody has yet come first |
-| `page.c`, `choix.c`, `dessin.h` | the "how many karts" screen, drawn with the pictures of your disc, and where it opens |
-| `classement.c` | results page with every kart |
-| `enligne.c` | what changes inside Double Dash Deluxe |
-| `canal.c` | online: the number of karts, carried by a spare part of the vote |
-| `reseau.c` | online: keeps the added karts in the same place on every screen |
-| `coups.c` | online: tells the server which bot you have just hit |
+| `core.c`, `core.h` | creates the packs, swaps the pointers, bumps between packs, ranks everybody |
+| `items.c` | items that hit the added karts, and the shells and bananas they throw |
+| `grid.c` | starting grid that follows the track, memory, speed measurements |
+| `digits.c` | positions beyond 8th: the shapes come from the digits of your disc, 9 is an upside-down 6 and 0 is drawn |
+| `minimap.c` | heads on the minimap |
+| `cast.c` | who drives what: characters and karts that nobody has yet come first |
+| `screen.c`, `menu.c`, `draw.h` | the "how many karts" screen, drawn with the pictures of your disc, and where it opens |
+| `standings.c` | results page with every kart |
+| `ddd.c` | what changes inside Double Dash Deluxe |
+| `vote.c` | online: the number of karts, carried by a spare part of the vote |
+| `network.c` | online: keeps the added karts in the same place on every screen |
+| `hits.c` | online: tells the server which bot you have just hit |
+| `pace.h` | how fast each bot drives, so that the field spreads out |
 
-The comments in the code are in French for now.
+The comments in the code are in French, with one line of English at the top of each file.
 
 ## Building without the original tools
 

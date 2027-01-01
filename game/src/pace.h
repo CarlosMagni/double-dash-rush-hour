@@ -1,5 +1,6 @@
+/* How fast each bot drives: a spread-out field, with a pace that drifts during the race. (Comments below are in French.) */
 #pragma once
-/* A quelle allure roule un kart tenu (reseau.c), en part de celle du joueur enregistre. Ne depend que du circuit, du numero du kart et du compteur d'images : en ligne, c'est le meme calcul sur les deux Macs. Essai sur le Mac : outils/allure_essai.c */
+/* A quelle allure roule un kart tenu (network.c), en part de celle du joueur enregistre. Ne depend que du circuit, du numero du kart et du compteur d'images : en ligne, c'est le meme calcul sur les deux Macs. Essai sur le Mac : outils/allure_essai.c */
 static f32 partie(f32 x) { return x - (int)x; }
 /* g : numero du kart, IA du jeu (1 a 7) et karts en plus (8 et plus) melanges. Le meilleur est au niveau + 2 points, le dernier 12 points derriere, le gros du peloton serre au milieu. La suite du nombre d'or repartit bien quel que soit le nombre de karts. Le meilleur est une des 7 IA, pas la meme d'un circuit a l'autre. */
 static f32 allureDe(int g, u32 circuit, f32 niv) { f32 x = 2 * partie((g + 20 - (int)(circuit % 7)) * .618034f + .0214f) - 1; return niv + .02f - .06f * (1 + .45f * x + .55f * x * x * x); }

@@ -1,3 +1,4 @@
+/* Shared definitions: packs of karts, addresses of the game, directives for the build. (Comments below are in French.) */
 #pragma once
 /* 12 karts : un second paquet de 4 karts IA, joue en echangeant les pointeurs globaux du jeu (GM4P01). */
 #define JEU(nom, adr)
@@ -17,14 +18,14 @@ typedef unsigned int u32; typedef unsigned short u16; typedef short s16; typedef
 #define PAR_PAQUET 8
 #endif
 #define MAX_PAQUETS 24
-typedef struct { u32 rcm[0x40], info[0xa8], drawer[0x19], rival[0x164 / 4], decor[0x350 / 4], objets[0x220 / 4], attente[8]; void *ctrl, *feel; char *kd; int n, premier; } Paquet; /* decor, objets : chocs du decor et des objets sur ce paquet (objets.c), relus par le jeu via les leurres */
+typedef struct { u32 rcm[0x40], info[0xa8], drawer[0x19], rival[0x164 / 4], decor[0x350 / 4], objets[0x220 / 4], attente[8]; void *ctrl, *feel; char *kd; int n, premier; } Paquet; /* decor, objets : chocs du decor et des objets sur ce paquet (items.c), relus par le jeu via les leurres */
 #ifdef DDD
-#define paquets ((Paquet *)0x91800000)   /* haut de MEM2 rendu par DDD (enligne.c), le tas des karts suit */
+#define paquets ((Paquet *)0x91800000)   /* haut de MEM2 rendu par DDD (ddd.c), le tas des karts suit */
 #else
 extern Paquet paquets[MAX_PAQUETS];
 #endif
 extern Paquet *pq; extern int nPaquets, nbKarts, nbCrees; /* nbKarts : total voulu, a ecrire avant la course */
-extern int niveau;                 /* choix.c : difficulte hors ligne, 0 a 3 (reseau.c), -1 : l'IA du jeu */
+extern int niveau;                 /* menu.c : difficulte hors ligne, 0 a 3 (network.c), -1 : l'IA du jeu */
 /* pq : paquet courant ; les anciens noms du paquet B designent maintenant ses champs. */
 #define NB (pq->n)
 #define rcmB (pq->rcm)
@@ -78,32 +79,32 @@ void PSMTXIdentity(void *);                            JEU(PSMTXIdentity, 0x800a
 #define gDECOR G(0x803d5d00)
 
 /* Etat partage par les fichiers de la greffe. */
-extern u8 page;                    /* classement de fin de course (classement.c) */
+extern u8 page;                    /* classement de fin de course (standings.c) */
 extern u8 dansB, actif;            /* dansB : les pointeurs du jeu designent le paquet B */
 extern void *rcmA;                 /* RaceMgr de A */
 extern u32 tempsB;                 /* cumul de temps CPU emule passe dans les paquets B, en tics de 40,5 MHz */
 u32 tb(void); void grille(void *rcm, f32 *pos, f32 *dir, int n); void releve(void);
 /* Le tirage des objets n'a que 8 lignes : place (1 a n) ramenee sur 8, 0 pour le premier. A mi-chemin entre la place brute et la place ramenee : ramenee tout court, un 5e sur 24 n'aurait presque plus de champignons. Bornee : avant le premier classement d'une course, la place est encore celle de la course d'avant. */
 static inline int ligneObjets(int place, int n) { int p = place - 1, brut = p > 7 ? 7 : p, l = (brut * n + 8 * p + n) / (2 * n); return l < 0 ? 0 : l > 7 ? 7 : l; }
-void preparerChiffres(void);       /* chiffres.c */
-void debuterPersos(void *info); void persoSuivant(void *k);   /* persos.c : duo et kart des karts en plus */
+void preparerChiffres(void);       /* digits.c */
+void debuterPersos(void *info); void persoSuivant(void *k);   /* cast.c : duo et kart des karts en plus */
 void chargerCous(void *mgr);                           JEU(chargerCous, 0x8023a40c)   /* CharIKParamMgr : reglages du cou (.ikp), pris dans MRAM.arc pour les seuls personnages de gRCM */
 void entrer(void);                 /* bascule sur B (jamais imbrique) */
 void sortir(void);
 int ici(void);                     /* vrai si le paquet B existe et qu'on est cote A */
 f32 racine(f32); void zero(void *, u32); void copier(void *, const void *, u32);
-#define NOMBRE(c) (8 + ((c) - 16) % 9 * 2)           /* code du vote en ligne (canal.c) : nombre de karts et niveau */
+#define NOMBRE(c) (8 + ((c) - 16) % 9 * 2)           /* code du vote en ligne (vote.c) : nombre de karts et niveau */
 #define NIVEAU(c) (((c) - 16) / 9)
 int coder(int n, int niv);
-#ifdef DDD                         /* tas de B en MEM2, enligne.c */
+#ifdef DDD                         /* tas de B en MEM2, ddd.c */
 #define EN_LIGNE (U8(0x803bad54, 0x2a) & 0x80)   /* SequenceInfo::m_isOnline */
-#define BOUCLES ((void *)0x91811020)                 /* trajectoires, entre les paquets et le tas (enligne.c) ; copiees la au demarrage, somme de controle au mot d'avant */
-extern int voeu; extern u8 nbTouche; int salleBots(void); int jeChoisis(void); int codeVoulu(void);   /* canal.c : code voulu en ligne */
-extern int suivi, nbEnLigne, nivEnLigne; extern u8 enLigne;     /* suivi : karts en plus (et IA du jeu hors ligne) tenus par reseau.c ; enLigne : EN_LIGNE vu de A, a la creation */
+#define BOUCLES ((void *)0x91811020)                 /* trajectoires, entre les paquets et le tas (ddd.c) ; copiees la au demarrage, somme de controle au mot d'avant */
+extern int voeu; extern u8 nbTouche; int salleBots(void); int jeChoisis(void); int codeVoulu(void);   /* vote.c : code voulu en ligne */
+extern int suivi, nbEnLigne, nivEnLigne; extern u8 enLigne;     /* suivi : karts en plus (et IA du jeu hors ligne) tenus par network.c ; enLigne : EN_LIGNE vu de A, a la creation */
 int iaTenue(int i); int suivrePret(int niveau); void suivre(void); void surGrille(int k, f32 *pos); void choque(int k); void heurtA(u32 a, u32 b); void bornerA(void); void releveSuivi(void); int boucleValide(void);
-void coupObjet(void *jeu, void *objet); int bot(u32 i);   /* coups.c ; bot : ce kart est-il un bot du serveur ? */
+void coupObjet(void *jeu, void *objet); int bot(u32 i);   /* hits.c ; bot : ce kart est-il un bot du serveur ? */
 void tasPourB(void *rcm); void rendreTas(void *rcm); void tasFini(void); void reseauCache(void); void reseauRendu(void);
-void garage(int ouvrir);           /* persos.c */
+void garage(int ouvrir);           /* cast.c */
 #else
 #define garage(o) ((void)0)
 #define EN_LIGNE 0

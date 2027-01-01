@@ -1,6 +1,7 @@
+/* Items: hits on the added karts, what they throw, and the blue shell that goes for the real leader. (Comments below are in French.) */
 /* Objets et paquet B : B se fait toucher par les objets ranges dans l'ItemObjMgr de A.
    Dans B, gOBJETS est un leurre : seule sa liste de chocs (+0x2c, 17 mots par kart) est remplie ici, KartGame::DoActionMgr la lit. */
-#include "douze.h"
+#include "core.h"
 #define TRACE(...) ((void)0)   /* mettre OSReport pour voir chaque contact du decor */
 u32 etatJeu(void *ctrl, int i);                        JEU(etatJeu, 0x802b15b8)
 void posCorps(void *ctrl, int i, f32 *p);              JEU(posCorps, 0x802b1284)
@@ -8,7 +9,7 @@ f32 *mtxCorps(int i);                                  JEU(mtxCorps, 0x80225804)
 void disparaitre(void *objet, int effet);              JEU(disparaitre, 0x802145f4)
 void sonChoc(void *objet, int i);                      JEU(sonChoc, 0x80219f8c)
 void *apparaitre(void *mgr, u32 genre, f32 *p, f32 *v);JEU(apparaitre, 0x8020926c)
-int getStatus2Kart(int joueur);                        /* chiffres.c : le kart de ce joueur */
+int getStatus2Kart(int joueur);                        /* digits.c : le kart de ce joueur */
 #define VIRTUEL(o, n) PTR(PTR(o, 0), n)
 /* ItemObj : +0x7c genre, +0x118 etat, +0x120 proprietaire, +0x134 karts touches, +0x138 karts touchables, +0x140 reaction.
    Les deux masques sont indexes par kart : B prend les bits 8 a 11 (le jeu y met 1 partout sauf le lanceur). */

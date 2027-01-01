@@ -1,5 +1,6 @@
+/* What changes inside Double Dash Deluxe. (Comments below are in French.) */
 /* Ce qui change quand la greffe tourne dans DDD (compile avec -DDDD par outils/construire_ddd.py). Hors ligne : rien. */
-#include "douze.h"
+#include "core.h"
 #ifdef DDD
 /* Les 28 derniers Mo de l'arene MEM2 de DDD, reserves par construire_ddd.py : le tas de course de MEM1 n'a pas la place pour B. */
 void *creerTas(void *, u32, void *parent, int);        JEU(creerTas, 0x8001287c)

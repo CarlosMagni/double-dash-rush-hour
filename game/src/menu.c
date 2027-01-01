@@ -1,6 +1,7 @@
-/* Branche l'ecran "combien de karts ?" (page.c) : avant la coupe en Grand Prix, avant le circuit en ligne. */
-#include "douze.h"
-#include "dessin.h"
+/* Where the "how many karts" screen opens, offline and online. (Comments below are in French.) */
+/* Branche l'ecran "combien de karts ?" (screen.c) : avant la coupe en Grand Prix, avant le circuit en ligne. */
+#include "core.h"
+#include "draw.h"
 
 void etatChoix(void *scene);                           JEU(etatChoix, 0x80169bd8)      /* ecran en place, attend une touche */
 void dessinerEcran(void *, f32 x, f32 y, void *port);  JEU(dessinerEcran, 0x80030f4c)  /* J2DScreen::draw */
@@ -30,7 +31,7 @@ void dessinerChoix(void *ecran, f32 x, f32 y, void *port, void *scene) {
 }
 
 #ifdef DDD
-/* En ligne : le choix du premier humain part avec son vote (canal.c), et le serveur le rend identique a tous. Lui seul voit l'ecran : les autres passent droit au circuit, manettes intactes. */
+/* En ligne : le choix du premier humain part avec son vote (vote.c), et le serveur le rend identique a tous. Lui seul voit l'ecran : les autres passent droit au circuit, manettes intactes. */
 u32 lireServeur(void *client, void *info);             JEU(lireServeur, 0x8034c6ac)    /* CubeClient::read */
 void dessinerMinuteur(void *minuteur, void *port);     JEU(dessinerMinuteur, 0x80310fe8) /* OnlineTimer::draw */
 static u32 derniere; static int attente;

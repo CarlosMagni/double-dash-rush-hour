@@ -1,9 +1,10 @@
+/* Who drives what: characters and karts that nobody has yet come first. (Comments below are in French.) */
 /* Qui conduit quoi, pour les karts en plus : d'abord les personnages que personne n'a pris, ensuite les karts jamais vus avec un duo jamais vu,
    ensuite aucun couple duo + kart en double et les ressemblances espacees sur la grille.
    Ne depend que des 8 premiers karts, du circuit et du rang : meme liste sur deux Macs, et celle de 48 karts commence par celle de 24.
    Rien a lire sur le disque : MRAM.arc (modeles des 20 personnages et des 21 karts) et ARAM.arc (animations) sont en memoire depuis le demarrage.
-   Seuls les reglages du cou etaient ceux des 8 premiers : chargerCous (douze.c) ajoute ceux du paquet. */
-#include "douze.h"
+   Seuls les reglages du cou etaient ceux des 8 premiers : chargerCous (core.c) ajoute ceux du paquet. */
+#include "core.h"
 
 void *getCharDB(int perso);                            JEU(getCharDB, 0x8018408c)   /* +0 numero (1 a 20), +4 poids */
 void *getKartDB(int kart);                             JEU(getKartDB, 0x8018415c)   /* +0 numero (0 a 20), +4 poids */

@@ -1,9 +1,10 @@
+/* Bots on a shared route, so that every screen shows them in the same place. (Comments below are in French.) */
 /* Ou doit etre chaque kart en plus, d'apres le circuit, le compteur d'images de la course et son numero seulement : en ligne, c'est le meme calcul sur les deux Macs.
    Un tour en boucle par circuit (outils/boucles.py) ; le kart roule avec la physique du jeu et un rappel le tient sur sa place.
    Hors ligne avec une difficulte choisie, pareil, et les 7 karts IA du jeu avec eux. */
-#include "douze.h"
+#include "core.h"
 #ifdef DDD
-#include "allure.h"
+#include "pace.h"
 #define DEPART 409              /* RaceMgr+0x24 au GO : image 770 du serveur, la premiere image simulee porte le numero 361 */
 #define FACE 150.0f             /* hauteur laissee a la physique sous la trajectoire */
 #define A0 (MAX_PAQUETS * 8 - 8) /* dans etats, les 8 dernieres places : les karts du jeu, hors ligne. Les karts en plus s'arretent a 120 */
@@ -31,7 +32,7 @@ int suivrePret(int niveau) {
 }
 
 static f32 lisse(f32 x) { return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x); }
-/* Numero du kart dans allure.h : les karts du jeu de 0 a 7, les karts en plus a partir de 8. */
+/* Numero du kart dans pace.h : les karts du jeu de 0 a 7, les karts en plus a partir de 8. */
 #define RANG(k) ((k) < A0 ? 8 + (k) : (k) - A0)
 static f32 allure(int k) { return allureDe(RANG(k), U32(0x803d5b84, 0), niv); }
 static f32 parcours(int k, f32 t) { return cheminDe(RANG(k), U32(0x803d5b84, 0), niv, k < A0 ? t - 3 * (k / 5) : t); }

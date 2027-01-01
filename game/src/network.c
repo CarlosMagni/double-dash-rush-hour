@@ -1,171 +1,171 @@
-/* Bots on a shared route, so that every screen shows them in the same place. (Comments below are in French.) */
-/* Ou doit etre chaque kart en plus, d'apres le circuit, le compteur d'images de la course et son numero seulement : en ligne, c'est le meme calcul sur les deux Macs.
-   Un tour en boucle par circuit (outils/boucles.py) ; le kart roule avec la physique du jeu et un rappel le tient sur sa place.
-   Hors ligne avec une difficulte choisie, pareil, et les 7 karts IA du jeu avec eux. */
+/* Bots on a shared route, so that every screen shows them in the same place. */
+/* Where each added kart must be, from the course, the race frame counter and its number only: online, it is the same computation on both Macs.
+   One looped lap per course (outils/boucles.py); the kart drives with the game's physics and a pull keeps it at its place.
+   Offline with a chosen difficulty, same thing, and the game's 7 AI karts with them. */
 #include "core.h"
 #ifdef DDD
 #include "pace.h"
-#define DEPART 409              /* RaceMgr+0x24 au GO : image 770 du serveur, la premiere image simulee porte le numero 361 */
-#define FACE 150.0f             /* hauteur laissee a la physique sous la trajectoire */
-#define A0 (MAX_PAQUETS * 8 - 8) /* dans etats, les 8 dernieres places : les karts du jeu, hors ligne. Les karts en plus s'arretent a 120 */
-typedef struct { s16 x, y, z; u8 gauche, droite; } Point;                     /* unites/4 */
-#define CHOC 255                /* dans elan, tant que le kart est lache : par un accident, pas par un canon */
-typedef struct { f32 u0, trav, retard; int des; u8 lache, mou, elan, loin; f32 vu[3]; } Suivi;   /* des : image du dernier accrochage */
-void PSMTXConcat(void *, void *, void *);              JEU(PSMTXConcat, 0x800a9774)
-void SetUpRigidBodyPose(void *, f32 *pos, f32 *dir);   JEU(SetUpRigidBodyPose, 0x8029864c)
-int departDonne(void *rcm);                            JEU(departDonne, 0x801890c8)    /* RaceMgr::isAbleStart : faux jusqu'au GO de Lakitu */
-_Static_assert(sizeof(Paquet) * MAX_PAQUETS <= 0x11000, "les paquets debordent sur les trajectoires");
-static const u8 VITESSES[] = {80, 85, 88, 90}; static f32 niv;   /* facile, moyen, difficile, expert : % de l'allure du joueur enregistre. 90 est deja tres dur */
-int suivi; static Suivi etats[MAX_PAQUETS * 8]; static Point *pts; static int nPts, debut; static f32 pas, tour;
-static int laches, replaces, tenus, pireK; static f32 pireE, pireY, pireR, pireD;
+#define START_FRAME 409              /* RaceMgr+0x24 at GO: server frame 770, the first simulated frame carries number 361 */
+#define FACE 150.0f             /* height left to the physics under the trajectory */
+#define A0 (MAX_PACKS * 8 - 8) /* in etats, the last 8 places: the game's karts, offline. The added karts stop at 120 */
+typedef struct { s16 x, y, z; u8 left, right; } Point;                     /* units/4 */
+#define SHOCK 255                /* in elan, while the kart is released: by a crash, not by a cannon */
+typedef struct { f32 u0, across, late; int held; u8 released, soft, momentum, far; f32 seen[3]; } Follow;   /* held: frame when the kart was last taken back */
+void PSMTXConcat(void *, void *, void *);              GAME(PSMTXConcat, 0x800a9774)
+void SetUpRigidBodyPose(void *, f32 *pos, f32 *dir);   GAME(SetUpRigidBodyPose, 0x8029864c)
+int givenStart(void *rcm);                            GAME(givenStart, 0x801890c8)    /* RaceMgr::isAbleStart: false until Lakitu's GO */
+_Static_assert(sizeof(Pack) * MAX_PACKS <= 0x11000, "the packs run into the routes");
+static const u8 SPEEDS[] = {80, 85, 88, 90}; static f32 level;   /* easy, medium, hard, expert: % of the recorded player's pace. 90 is already very hard */
+int following; static Follow states[MAX_PACKS * 8]; static Point *pts; static int nPts, start; static f32 step, lap;
+static int releasedCount, replaced, heldCount, worstK; static f32 worstE, worstY, worstR, worstD;
 
-int boucleValide(void) { u32 *b = (u32 *)BOUCLES, s = 0; for (int i = 1; i < U16(b, 6); i++) s += b[i]; return b[0] == 0x54524a32 && s == b[-1]; }
+int loopsValid(void) { u32 *b = (u32 *)LOOPS, s = 0; for (int i = 1; i < U16(b, 6); i++) s += b[i]; return b[0] == 0x54524a32 && s == b[-1]; }
 
-/* Avant de creer les paquets, cote A. Sans boucle pour ce circuit : pas de karts en plus. */
-int suivrePret(int niveau) {
-    suivi = 0; niv = VITESSES[niveau] * .01f; zero(etats, sizeof etats);
-    if (!boucleValide()) { OSReport("[12] trajectoires invalides\n"); return 0; }
-    for (int i = 0; i < U16(BOUCLES, 4); i++) { char *c = (char *)BOUCLES + 8 + 8 * i;
-        if (U16(c, 0) == U32(0x803d5b84, 0)) { nPts = U16(c, 2); tour = U16(c, 4); pas = tour / nPts; pts = (Point *)((char *)BOUCLES + 8 + 8 * U16(BOUCLES, 4)) + U16(c, 6); suivi = 1; }
+/* Before creating the packs, side A. Without a loop for this course: no added karts. */
+int followReady(int levelOf) {
+    following = 0; level = SPEEDS[levelOf] * .01f; clear(states, sizeof states);
+    if (!loopsValid()) { OSReport("[12] trajectoires invalides\n"); return 0; }
+    for (int i = 0; i < U16(LOOPS, 4); i++) { char *c = (char *)LOOPS + 8 + 8 * i;
+        if (U16(c, 0) == U32(0x803d5b84, 0)) { nPts = U16(c, 2); lap = U16(c, 4); step = lap / nPts; pts = (Point *)((char *)LOOPS + 8 + 8 * U16(LOOPS, 4)) + U16(c, 6); following = 1; }
     }
-    return suivi;
+    return following;
 }
 
-static f32 lisse(f32 x) { return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x); }
-/* Numero du kart dans pace.h : les karts du jeu de 0 a 7, les karts en plus a partir de 8. */
-#define RANG(k) ((k) < A0 ? 8 + (k) : (k) - A0)
-static f32 allure(int k) { return allureDe(RANG(k), U32(0x803d5b84, 0), niv); }
-static f32 parcours(int k, f32 t) { return cheminDe(RANG(k), U32(0x803d5b84, 0), niv, k < A0 ? t - 3 * (k / 5) : t); }
+static f32 smooth(f32 x) { return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x); }
+/* Kart number in pace.h: the game's karts from 0 to 7, the added karts from 8. */
+#define RANK(k) ((k) < A0 ? 8 + (k) : (k) - A0)
+static f32 pace(int k) { return paceOf(RANK(k), U32(0x803d5b84, 0), level); }
+static f32 distance(int k, f32 t) { return pathOf(RANK(k), U32(0x803d5b84, 0), level, k < A0 ? t - 3 * (k / 5) : t); }
 
-/* Point u (en images du tour) de la boucle : Catmull-Rom, direction par image, bords du couloir. */
-static void boucle(f32 u, f32 *p, f32 *d, f32 *bord) {
-    u /= pas; while (u < 0) u += nPts; while (u >= nPts) u -= nPts;
+/* Point u (in frames of the lap) of the loop: Catmull-Rom, direction per frame, edges of the corridor. */
+static void loop(f32 u, f32 *p, f32 *d, f32 *edge) {
+    u /= step; while (u < 0) u += nPts; while (u >= nPts) u -= nPts;
     int i = (int)u; f32 s = u - i; Point *q[4]; for (int j = 0; j < 4; j++) q[j] = pts + (i + nPts - 1 + j) % nPts;
     for (int j = 0; j < 3; j++) { f32 a = (&q[0]->x)[j] * 4.0f, b = (&q[1]->x)[j] * 4.0f, c = (&q[2]->x)[j] * 4.0f, e = (&q[3]->x)[j] * 4.0f, m = 2 * a - 5 * b + 4 * c - e, n = 3 * (b - c) + e - a;
-        p[j] = b + .5f * s * (c - a + s * (m + s * n)); d[j] = (.5f * (c - a) + s * (m + 1.5f * s * n)) / pas; }
-    if (bord) for (int j = 0; j < 2; j++) bord[j] = ((&q[1]->gauche)[j] * (1 - s) + (&q[2]->gauche)[j] * s) * 4;
+        p[j] = b + .5f * s * (c - a + s * (m + s * n)); d[j] = (.5f * (c - a) + s * (m + 1.5f * s * n)) / step; }
+    if (edge) for (int j = 0; j < 2; j++) edge[j] = ((&q[1]->left)[j] * (1 - s) + (&q[2]->left)[j] * s) * 4;
 }
-static void place(int k, f32 t, f32 *p, f32 *d) {
-    Suivi *s = etats + k; f32 b[2], w = k * .618034f, l;
-    boucle(s->u0 + parcours(k, t) - s->retard, p, d, b);
-    w = ((w - (int)w) * 2 - 1) * .6f + .3f * onde(t / 1300 + k * .7548777f); w *= w < 0 ? b[0] : b[1];
-    l = lisse((t - s->des) / 240); l = s->trav + (w - s->trav) * l;
-    f32 r = racine(d[0] * d[0] + d[2] * d[2]); if (r < 1) return; /* chute a la verticale : pas de travers */
+static void position(int k, f32 t, f32 *p, f32 *d) {
+    Follow *s = states + k; f32 b[2], w = k * .618034f, l;
+    loop(s->u0 + distance(k, t) - s->late, p, d, b);
+    w = ((w - (int)w) * 2 - 1) * .6f + .3f * wave(t / 1300 + k * .7548777f); w *= w < 0 ? b[0] : b[1];
+    l = smooth((t - s->held) / 240); l = s->across + (w - s->across) * l;
+    f32 r = root(d[0] * d[0] + d[2] * d[2]); if (r < 1) return; /* vertical fall: no crosswise */
     p[0] += d[2] / r * l; p[2] -= d[0] / r * l;
 }
-/* Rattache le kart a la boucle, la ou il est : en ligne, son retard fondra le long de la piste, jamais a travers le decor ; hors ligne il le garde (tenir). */
-static void accrocher(int k, f32 *pos, int t) {
-    Suivi *s = etats + k; f32 but = s->u0 + parcours(k, t), m = 1e18f, p[3], d[3], u = 0; int n = 0;
+/* Attaches the kart to the loop, where it is: online, its delay will melt away along the track, never through the scenery; offline it keeps it (tenir). */
+static void attach(int k, f32 *pos, int t) {
+    Follow *s = states + k; f32 goal = s->u0 + distance(k, t), m = 1e18f, p[3], d[3], u = 0; int n = 0;
     for (int j = 0; j < nPts; j++) { f32 x = pos[0] - pts[j].x * 4.0f, y = pos[1] - pts[j].y * 4.0f, z = pos[2] - pts[j].z * 4.0f, e = x * x + z * z + 4 * y * y;
-        if (t > 0) { x = but - j * pas; while (x > .9f * tour) x -= tour; while (x < -.1f * tour) x += tour; e += 4 * x * x; } /* deux bouts de piste cote a cote : le plus proche en course l'emporte */
+        if (t > 0) { x = goal - j * step; while (x > .9f * lap) x -= lap; while (x < -.1f * lap) x += lap; e += 4 * x * x; } /* two pieces of track side by side: the closest in race terms wins */
         if (e < m) { m = e; n = j; } }
-    for (int j = 0; j < 3; j++) { f32 c = n * pas + u, x; boucle(c, p, d, 0); x = ((pos[0] - p[0]) * d[0] + (pos[2] - p[2]) * d[2]) / (d[0] * d[0] + d[2] * d[2] + 1); u += x > pas ? pas : x < -pas ? -pas : x; }
-    boucle(n * pas + u, p, d, 0); f32 r = racine(d[0] * d[0] + d[2] * d[2]) + .01f;
-    s->trav = ((pos[0] - p[0]) * d[2] - (pos[2] - p[2]) * d[0]) / r; u += n * pas;
-    if (t <= 0) { s->u0 = u; s->retard = 0; s->des = 0; s->elan = 60; return; }
-    f32 q = but - u; while (q > .9f * tour) q -= tour; while (q < -.1f * tour) q += tour;
-    s->retard = q; s->des = t; s->elan = 0;
+    for (int j = 0; j < 3; j++) { f32 c = n * step + u, x; loop(c, p, d, 0); x = ((pos[0] - p[0]) * d[0] + (pos[2] - p[2]) * d[2]) / (d[0] * d[0] + d[2] * d[2] + 1); u += x > step ? step : x < -step ? -step : x; }
+    loop(n * step + u, p, d, 0); f32 r = root(d[0] * d[0] + d[2] * d[2]) + .01f;
+    s->across = ((pos[0] - p[0]) * d[2] - (pos[2] - p[2]) * d[0]) / r; u += n * step;
+    if (t <= 0) { s->u0 = u; s->late = 0; s->held = 0; s->momentum = 60; return; }
+    f32 q = goal - u; while (q > .9f * lap) q -= lap; while (q < -.1f * lap) q += lap;
+    s->late = q; s->held = t; s->momentum = 0;
 }
-void surGrille(int k, f32 *pos) { if (suivi) accrocher(k, pos, 0); }
-void choque(int k) { if (suivi) etats[k].mou = 90; }   /* contact avec un kart de A : le rappel se relache puis revient */
+void onGrid(int k, f32 *pos) { if (following) attach(k, pos, 0); }
+void onShock(int k) { if (following) states[k].soft = 90; }   /* contact with a kart of A: the pull slackens then comes back */
 
-/* Images depuis le GO. Hors ligne, l'intro du circuit et le decompte durent ce qu'ils veulent : tant que le depart n'est pas donne, on reste a 0. */
-static int temps(void) {
-    int t = U32(rcmA, 0x24); if (enLigne) return t - DEPART;
-    if (!departDonne(rcmA)) debut = t;
-    return t - debut;
+/* Frames since GO. Offline, the course intro and the countdown last as long as they want: until the start is given, we stay at 0. */
+static int timeOf(void) {
+    int t = U32(rcmA, 0x24); if (online) return t - START_FRAME;
+    if (!givenStart(rcmA)) start = t;
+    return t - start;
 }
-static int ia(int i) { char *k = (char *)PTR(rcmA, 0x38) + 0x30 + 0x18 * i; return !U32(k, 4) && !U32(k, 0xc); }   /* KartInfo : pas de manette, ni devant ni derriere */
+static int ia(int i) { char *k = (char *)PTR(rcmA, 0x38) + 0x30 + 0x18 * i; return !U32(k, 4) && !U32(k, 0xc); }   /* KartInfo: no controller, neither front nor back */
 
-int iaTenue(int i) { return suivi && !enLigne && ia(i); }
+int heldAI(int i) { return following && !online && ia(i); }
 
-/* n karts de ctrl, entre Stage1 (la physique a bouge les karts) et Stage2 (qui construit l'affichage). premier : leur place dans etats. */
-static void tenir(void *ctrl, int n, int premier, int t) {
+/* n karts of ctrl, between Stage1 (the physics has moved the karts) and Stage2 (which builds the display). premier: their place in etats. */
+static void hold(void *ctrl, int n, int first, int t) {
     if (t <= 0) return;
     for (int i = 0; i < n; i++) {
-        int k = premier + i; if (k >= A0 && !ia(i)) continue;   /* jamais un joueur */
-        Suivi *s = etats + k; char *c = PTR(ctrl, 0xa0 + 4 * i); f32 *pos = &F32(c, 0x23c), *v = &F32(c, 0x260), p[3], q[3], d[3], e[3], a = allure(k), g, r; u32 etat = U32(c, 0x584);
-        if (etat && etat != 8) { s->lache = 30; s->elan = etat == 0xc || etat == 0x10 ? 0 : CHOC; laches++; continue; } /* tete-a-queue, ecrase, canon, repechage : le jeu decide. 8 : depart cale, tire au hasard, donc ignore */
-        if (s->lache) { laches++; if (--s->lache) continue;
-            int choc = s->elan == CHOC; accrocher(k, pos, t);
-            /* Hors ligne, projete par-dessus bord : tant qu'il est en l'air et loin du couloir, on le laisse tomber ; il touche le sol ou Lakitu le repeche. Repris tout de suite, il traversait le vide en volant (Bowser Castle, Rainbow Road). Pas a la sortie d'un canon : la, il est toujours en l'air. */
-            { f32 b[2]; boucle(s->u0 + parcours(k, t) - s->retard, p, d, b); if (choc && !enLigne && !U32(c, 0x5a4) && (s->trav > b[1] + 400 || s->trav < -b[0] - 400)) { s->lache = 1; s->elan = CHOC; continue; } }
-            place(k, t, p, d);                             /* il repart de la vitesse qu'il a : arrete apres une carapace, deja lance a la sortie d'un canon */
-            r = F32(c, 0x470) * racine(v[0] * v[0] + v[2] * v[2]) / (a * racine(d[0] * d[0] + d[2] * d[2]) + .01f); s->elan = r < 1 ? 60 * r : 60; continue; }
-        if (s->elan < 60) s->retard += a * (1 - ++s->elan / 60.0f);
-        /* Hors ligne, pas d'autre Mac avec qui s'accorder : le temps perdu reste perdu, comme pour les bots du serveur. Rapetisse par l'eclair (KartThunder +4, bit 0) : 30 % de moins. */
-        if (!enLigne) { s->u0 -= s->retard + (U8(PTR(c, 0xd8), 4) & 1 ? .3f * a : 0); s->retard = 0; }
-        r = s->retard < 0 ? -s->retard : s->retard; r = r > 250 ? 250 : r; r = a * (.22f + .0015f * r); /* plus il est loin, plus il rattrape : un ecart entre les deux Macs fond avec */
-        s->retard = s->retard > r ? s->retard - r : s->retard < -r ? s->retard + r : 0;
-        place(k, t, p, d); place(k, t + 1, q, d);
+        int k = first + i; if (k >= A0 && !ia(i)) continue;   /* never a player */
+        Follow *s = states + k; char *c = PTR(ctrl, 0xa0 + 4 * i); f32 *pos = &F32(c, 0x23c), *v = &F32(c, 0x260), p[3], q[3], d[3], e[3], a = pace(k), g, r; u32 state = U32(c, 0x584);
+        if (state && state != 8) { s->released = 30; s->momentum = state == 0xc || state == 0x10 ? 0 : SHOCK; releasedCount++; continue; } /* spin, crushed, cannon, respawn: the game decides. 8: stalled start, drawn at random, so ignored */
+        if (s->released) { releasedCount++; if (--s->released) continue;
+            int shock = s->momentum == SHOCK; attach(k, pos, t);
+            /* Offline, thrown overboard: while it is in the air and far from the corridor, we let it fall; it touches the ground or Lakitu fishes it out. Taken back right away, it flew across the void (Bowser Castle, Rainbow Road). Not at a cannon exit: there, it is still in the air. */
+            { f32 b[2]; loop(s->u0 + distance(k, t) - s->late, p, d, b); if (shock && !online && !U32(c, 0x5a4) && (s->across > b[1] + 400 || s->across < -b[0] - 400)) { s->released = 1; s->momentum = SHOCK; continue; } }
+            position(k, t, p, d);                             /* it sets off again from the speed it has: stopped after a shell, already launched at a cannon exit */
+            r = F32(c, 0x470) * root(v[0] * v[0] + v[2] * v[2]) / (a * root(d[0] * d[0] + d[2] * d[2]) + .01f); s->momentum = r < 1 ? 60 * r : 60; continue; }
+        if (s->momentum < 60) s->late += a * (1 - ++s->momentum / 60.0f);
+        /* Offline, no other Mac to agree with: lost time stays lost, as for the server bots. Shrunk by lightning (KartThunder +4, bit 0): 30 % less. */
+        if (!online) { s->u0 -= s->late + (U8(PTR(c, 0xd8), 4) & 1 ? .3f * a : 0); s->late = 0; }
+        r = s->late < 0 ? -s->late : s->late; r = r > 250 ? 250 : r; r = a * (.22f + .0015f * r); /* the farther it is, the more it catches up: a gap between the two Macs melts with */
+        s->late = s->late > r ? s->late - r : s->late < -r ? s->late + r : 0;
+        position(k, t, p, d); position(k, t + 1, q, d);
         for (int j = 0; j < 3; j++) { e[j] = p[j] - pos[j]; d[j] = q[j] - p[j]; }
-        r = racine(e[0] * e[0] + e[2] * e[2]);
+        r = root(e[0] * e[0] + e[2] * e[2]);
         if (r > 1500) {
-            if (s->loin++ < 3) { accrocher(k, pos, t); continue; }
-            r = racine(d[0] * d[0] + d[2] * d[2]) + .01f; e[0] = d[0] / r; e[1] = 0; e[2] = d[2] / r; p[1] += 60; SetUpRigidBodyPose(c, p, e); s->loin = 0; replaces++; continue;   /* coince : dernier recours */
+            if (s->far++ < 3) { attach(k, pos, t); continue; }
+            r = root(d[0] * d[0] + d[2] * d[2]) + .01f; e[0] = d[0] / r; e[1] = 0; e[2] = d[2] / r; p[1] += 60; SetUpRigidBodyPose(c, p, e); s->far = 0; replaced++; continue;   /* stuck: last resort */
         }
-        if (r < 300) s->loin = 0;
-        if (!s->mou && s->elan == 60 && s->retard == 0) { /* mesure */
-            tenus++; if (r > pireE) { pireE = r; pireK = k; }
-            if (e[1] > pireY) pireY = e[1];
-            if (t > 1) { f32 x = pos[0] - s->vu[0], z = pos[2] - s->vu[2]; x = racine(x * x + z * z); if (x > pireD && x < 1e5f) pireD = x; }
+        if (r < 300) s->far = 0;
+        if (!s->soft && s->momentum == 60 && s->late == 0) { /* measured */
+            heldCount++; if (r > worstE) { worstE = r; worstK = k; }
+            if (e[1] > worstY) worstY = e[1];
+            if (t > 1) { f32 x = pos[0] - s->seen[0], z = pos[2] - s->seen[2]; x = root(x * x + z * z); if (x > worstD && x < 1e5f) worstD = x; }
         }
-        if (s->retard > pireR) pireR = s->retard;
-        g = 1 - s->mou / 90.0f; if (s->mou) s->mou--;
-        f32 gp = .02f + .18f * g, gv = .1f + .9f * g, ech = F32(c, 0x470);
+        if (s->late > worstR) worstR = s->late;
+        g = 1 - s->soft / 90.0f; if (s->soft) s->soft--;
+        f32 gp = .02f + .18f * g, gv = .1f + .9f * g, scaleOf = F32(c, 0x470);
         e[0] *= gp; e[2] *= gp; e[1] = e[1] > FACE ? e[1] - FACE : 0;
-        if (e[1] > 30 && e[1] < 2500) e[1] = 30;       /* sous la trajectoire : il la rejoint en planant (sortie du canon de Rainbow Road, 1000 a 1500 trop bas), sans bond d'une image. Tombe dans le vide : d'un coup */
-        for (int j = 0; j < 3; j++) { pos[j] += e[j]; F32(c, 0x11c + 16 * j) += e[j]; F32(c, 0x14c + 16 * j) += e[j]; s->vu[j] = pos[j]; }
-        if (ech > .01f) {
-            v[0] += gv * (d[0] / ech - v[0]); v[2] += gv * (d[2] / ech - v[2]); if (e[1] > 0 && v[1] < d[1] / ech) v[1] = d[1] / ech;
-            f32 h = v[0] * v[0] + v[2] * v[2]; F32(c, 0x444) = ech * racine(h); F32(c, 0x448) = ech * racine(h + v[1] * v[1]); F32(c, 0x454) = F32(c, 0x3ec) = F32(c, 0x448) * 2.16f;
+        if (e[1] > 30 && e[1] < 2500) e[1] = 30;       /* under the trajectory: it joins it by gliding (exit of the Rainbow Road cannon, 1000 to 1500 too low), without a one-frame jump. Fallen into the void: at once */
+        for (int j = 0; j < 3; j++) { pos[j] += e[j]; F32(c, 0x11c + 16 * j) += e[j]; F32(c, 0x14c + 16 * j) += e[j]; s->seen[j] = pos[j]; }
+        if (scaleOf > .01f) {
+            v[0] += gv * (d[0] / scaleOf - v[0]); v[2] += gv * (d[2] / scaleOf - v[2]); if (e[1] > 0 && v[1] < d[1] / scaleOf) v[1] = d[1] / scaleOf;
+            f32 h = v[0] * v[0] + v[2] * v[2]; F32(c, 0x444) = scaleOf * root(h); F32(c, 0x448) = scaleOf * root(h + v[1] * v[1]); F32(c, 0x454) = F32(c, 0x3ec) = F32(c, 0x448) * 2.16f;
         }
-        f32 hx = F32(c, 0x118), hz = F32(c, 0x138), n = racine(hx * hx + hz * hz); r = racine(d[0] * d[0] + d[2] * d[2]);
-        if (n > .1f && r > 5) { /* cap : une part de l'angle, en lacet seul */
-            hx /= n; hz /= n; f32 gc = .04f + .2f * g, x = hx + gc * (d[0] / r - hx), z = hz + gc * (d[2] / r - hz); n = racine(x * x + z * z);
+        f32 hx = F32(c, 0x118), hz = F32(c, 0x138), n = root(hx * hx + hz * hz); r = root(d[0] * d[0] + d[2] * d[2]);
+        if (n > .1f && r > 5) { /* heading: a share of the angle, in yaw only */
+            hx /= n; hz /= n; f32 gc = .04f + .2f * g, x = hx + gc * (d[0] / r - hx), z = hz + gc * (d[2] / r - hz); n = root(x * x + z * z);
             if (n > .1f) { x /= n; z /= n; f32 si = x * hz - z * hx, co = x * hx + z * hz, m[12] = {co, 0, si, 0, 0, 1, 0, 0, -si, 0, co, 0}; PSMTXConcat(c + 0x110, m, c + 0x110); PSMTXConcat(c + 0x140, m, c + 0x140); }
         }
-        /* Nez plante : l'allure imposee pousse un kart qui touche de l'avant, et il finissait debout sur ses roues avant pendant des secondes (DK Mountain), ou cabre sur ses roues arriere.
-           Au-dela de 20 degres sous la pente de la trajectoire, on releve le nez ; au-dessus, seulement a partir de 37 degres : en tombant, un kart reste a plat et c'est tres bien. */
-        r = racine(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (r <= 5) continue;
-        f32 nez = F32(c, 0x128), haut = nez - d[1] / r - .35f, x = 0;
-        if (haut < -.7f) x = -.7f - haut; else if (haut > 0 && nez > .6f) x = haut < nez - .6f ? -haut : .6f - nez;
+        /* Nose down: the imposed pace pushes a kart that touches with its front, and it ended up standing on its front wheels for seconds (DK Mountain), or rearing on its back wheels.
+           Beyond 20 degrees below the slope of the trajectory, we lift the nose; above, only from 37 degrees: when falling, a kart stays flat and that is just fine. */
+        r = root(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); if (r <= 5) continue;
+        f32 nose = F32(c, 0x128), high = nose - d[1] / r - .35f, x = 0;
+        if (high < -.7f) x = -.7f - high; else if (high > 0 && nose > .6f) x = high < nose - .6f ? -high : .6f - nose;
         if (x) { x *= .15f; f32 co = 1 - x * x / 2, m[12] = {1, 0, 0, 0, 0, co, x, 0, 0, -x, co, 0}; PSMTXConcat(c + 0x110, m, c + 0x110); PSMTXConcat(c + 0x140, m, c + 0x140); F32(c, 0x2e4) *= .8f; }
     }
 }
 
-void suivre(void) { tenir(bCtrl, NB, pq->premier, temps()); }   /* paquet courant */
+void follow(void) { hold(bCtrl, NB, pq->first, timeOf()); }   /* current pack */
 
-#ifdef ESSAI_VUE /* essai : le joueur (donc la camera) est porte derriere le kart ESSAI_VUE, un peu a cote, pour le regarder rouler */
-static void porter(void) {
-    int k = ESSAI_VUE - 1; void *ctrl = gCTRL; if (k > 7) { if (!ici()) return; Paquet *q = paquets; while (k - 8 >= q->premier + q->n) q++; ctrl = q->ctrl; k -= 8 + q->premier; }
-    char *moi = PTR(gCTRL, 0xa0), *lui = PTR(ctrl, 0xa0 + 4 * k); if (!departDonne(rcmA)) return;
-    copier(moi + 0x110, lui + 0x110, 0x60); f32 x = F32(lui, 0x118), z = F32(lui, 0x138), r = racine(x * x + z * z) + .01f, p[3] = {F32(lui, 0x23c) - (450 * x - 260 * z) / r, F32(lui, 0x240) + 60, F32(lui, 0x244) - (450 * z + 260 * x) / r}, d[3] = {x / r, 0, z / r};
-    SetUpRigidBodyPose(moi, p, d); copier(moi + 0x260, lui + 0x260, 12);
+#ifdef TEST_VIEW /* test: the player (so the camera) is carried behind kart TEST_VIEW, a bit to the side, to watch it drive */
+static void carry(void) {
+    int k = TEST_VIEW - 1; void *ctrl = gCTRL; if (k > 7) { if (!packsReady()) return; Pack *q = packs; while (k - 8 >= q->first + q->n) q++; ctrl = q->ctrl; k -= 8 + q->first; }
+    char *self = PTR(gCTRL, 0xa0), *other = PTR(ctrl, 0xa0 + 4 * k); if (!givenStart(rcmA)) return;
+    copy(self + 0x110, other + 0x110, 0x60); f32 x = F32(other, 0x118), z = F32(other, 0x138), r = root(x * x + z * z) + .01f, p[3] = {F32(other, 0x23c) - (450 * x - 260 * z) / r, F32(other, 0x240) + 60, F32(other, 0x244) - (450 * z + 260 * x) / r}, d[3] = {x / r, 0, z / r};
+    SetUpRigidBodyPose(self, p, d); copy(self + 0x260, other + 0x260, 12);
 }
 #else
-#define porter() ((void)0)
+#define carry() ((void)0)
 #endif
 
-/* Les karts IA du jeu, hors ligne avec une difficulte : a la place d'un appel vide, entre Stage1 et Stage2 de A.
-   Couper la ligne suivante (//@enligne) suffit a leur rendre l'IA d'origine ; les karts en plus continuent de suivre. */
-//@enligne bl 0x80188a8c suivreA
-void suivreA(void) {
-    porter();
-    if (!suivi || enLigne) return;
-    int t = temps(); if (t == 1) { zero(etats + A0, 8 * sizeof *etats); for (int i = 0; i < 8; i++) accrocher(A0 + i, &F32(PTR(gCTRL, 0xa0 + 4 * i), 0x23c), 0); }   /* au GO, la ou ils sont sur la grille */
-    tenir(gCTRL, 8, A0, t);
+/* The game's AI karts, offline with a difficulty: in place of an empty call, between Stage1 and Stage2 of A.
+   Cutting the next line (//@enligne) is enough to give them back the original AI; the added karts keep following. */
+//@dddOnly bl 0x80188a8c followA
+void followA(void) {
+    carry();
+    if (!following || online) return;
+    int t = timeOf(); if (t == 1) { clear(states + A0, 8 * sizeof *states); for (int i = 0; i < 8; i++) attach(A0 + i, &F32(PTR(gCTRL, 0xa0 + 4 * i), 0x23c), 0); }   /* at GO, where they are on the grid */
+    hold(gCTRL, 8, A0, t);
 }
-/* Deux karts du jeu se touchent. Si l'un est un joueur, l'IA lache prise puis revient : sinon il taperait dans un mur. */
-void heurtA(u32 a, u32 b) { if (suivi && !enLigne && a < 8 && b < 8 && ia(a) != ia(b)) etats[A0 + (ia(a) ? a : b)].mou = 90; }
+/* Two game karts touch. If one is a player, the AI lets go then comes back: otherwise it would knock into a wall. */
+void bumpA(u32 a, u32 b) { if (following && !online && a < 8 && b < 8 && ia(a) != ia(b)) states[A0 + (ia(a) ? a : b)].soft = 90; }
 
-/* Vitesse des karts de A : au-dela de 1024 sur x ou z, le client de DDD s'arrete sur une assertion. */
-void bornerA(void) { for (int i = 0; i < 8; i++) { f32 *v = &F32(PTR(gCTRL, 0xa0 + 4 * i), 0x260); for (int j = 0; j < 3; j += 2) if (v[j] > 900) v[j] = 900; else if (v[j] < -900) v[j] = -900; } }
+/* Speed of the karts of A: beyond 1024 on x or z, DDD's client stops on an assertion. */
+void clampA(void) { for (int i = 0; i < 8; i++) { f32 *v = &F32(PTR(gCTRL, 0xa0 + 4 * i), 0x260); for (int j = 0; j < 3; j += 2) if (v[j] > 900) v[j] = 900; else if (v[j] < -900) v[j] = -900; } }
 
-void releveSuivi(void) { /* toutes les 120 images du compteur commun : a t egal, les deux Macs doivent ecrire la meme chose */
-    int t = temps(); if (t % 120 || (!t && !enLigne)) return;   /* hors ligne, t reste a 0 jusqu'au GO */
-    OSReport("[12] suivi t %d : tenus %d laches %d replaces %d, ecart max %d (kart %d) sous %d, retard max %d, pas max %d\n", t, tenus, laches, replaces, (int)pireE, pireK < A0 ? 9 + pireK : 1 + pireK - A0, (int)pireY, (int)pireR, (int)pireD);
-    CHAQUE { f32 *p = &F32(PTR(bCtrl, 0xa0), 0x23c), *q = &F32(PTR(bCtrl, 0xa0 + 4 * (NB - 1)), 0x23c); OSReport("[12] ou t %d : kart %d %d %d %d, kart %d %d %d %d\n", t, 9 + pq->premier, (int)p[0], (int)p[1], (int)p[2], 8 + pq->premier + NB, (int)q[0], (int)q[1], (int)q[2]); }
-    laches = tenus = replaces = 0; pireE = pireY = pireR = pireD = 0;
+void followReport(void) { /* every 120 frames of the common counter: at equal t, both Macs must write the same thing */
+    int t = timeOf(); if (t % 120 || (!t && !online)) return;   /* offline, t stays at 0 until GO */
+    OSReport("[12] suivi t %d : tenus %d laches %d replaces %d, ecart max %d (kart %d) sous %d, retard max %d, pas max %d\n", t, heldCount, releasedCount, replaced, (int)worstE, worstK < A0 ? 9 + worstK : 1 + worstK - A0, (int)worstY, (int)worstR, (int)worstD);
+    EACH_PACK { f32 *p = &F32(PTR(bCtrl, 0xa0), 0x23c), *q = &F32(PTR(bCtrl, 0xa0 + 4 * (NB - 1)), 0x23c); OSReport("[12] ou t %d : kart %d %d %d %d, kart %d %d %d %d\n", t, 9 + pq->first, (int)p[0], (int)p[1], (int)p[2], 8 + pq->first + NB, (int)q[0], (int)q[1], (int)q[2]); }
+    releasedCount = heldCount = replaced = 0; worstE = worstY = worstR = worstD = 0;
 }
 #endif

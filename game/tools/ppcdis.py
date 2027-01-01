@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Disassembler for the European game (GM4P01), and shared access to its main.dol. Usage: game/tools/dis ...
-  dis <symbole|0xadresse> [n]   desassemble une fonction (ou n instructions)
-  xref <symbole|0xadresse>      appels bl, references lis/addi et r13/r2 vers une adresse
-  sym <regex>                   cherche des symboles
-  data <0xadresse> [n mots]     lit des mots initialises"""
+  dis <symbol|0xaddress> [n]   disassembles a function (or n instructions)
+  xref <symbol|0xaddress>      bl calls, lis/addi and r13/r2 references to an address
+  sym <regex>                  finds symbols
+  data <0xaddress> [n words]   reads initialised words"""
 import sys,re,struct,bisect,os,pickle
 B=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); DISC=os.environ.get('RUSH_DISC',B+'/build/disc')   # extracted disc (sys/, files/), never modified
 REF=os.environ.get('RUSH_REFERENCES',B+'/build/references')   # only for symbol names: clones of doubledashdeluxe/ddd (ddd/) and of the decompilation (mkdd/)
@@ -29,8 +29,8 @@ def name(a):
 def find(x):
     if x.startswith('0x'): return int(x,16)
     r=[a for a in AD if SY[a]==x] or [a for a in AD if SY[a].startswith(x)] or [a for a in AD if x in SY[a]]
-    if not r: sys.exit('inconnu: '+x)
-    if len(r)>1: print('# candidats:',*[f'{a:#x} {SY[a]}' for a in r[:12]],sep='\n#   ')
+    if not r: sys.exit('unknown: '+x)
+    if len(r)>1: print('# candidates:',*[f'{a:#x} {SY[a]}' for a in r[:12]],sep='\n#   ')
     return r[0]
 def code():
     c=B+'/build/dis.pickle'
@@ -68,12 +68,12 @@ if __name__=='__main__':
         T=find(x); C=code(); hi={}
         for a in sorted(C):
             m,o,b=C[a]
-            if m in('bl','b') and o.strip()==hex(T): print(f'{a:#x} {m} dans {name(a)}')
-            if sda(a,o)==T: print(f'{a:#x} {m} {o} dans {name(a)}')
+            if m in('bl','b') and o.strip()==hex(T): print(f'{a:#x} {m} in {name(a)}')
+            if sda(a,o)==T: print(f'{a:#x} {m} {o} in {name(a)}')
             if m=='lis':
                 r,v=o.split(', '); hi[r]=((int(v,0)&0xffff)<<16,a)
             elif m in('addi','lwz','stw','lfs','ori','lbz','stb','lhz','sth'):
                 g=re.fullmatch(r'(r\d+|f\d+), (r\d+), (-?\w+)',o) or re.fullmatch(r'(r\d+|f\d+), (-?\w+)\((r\d+)\)',o)
                 if g:
                     r,v=(g[2],g[3]) if m in('addi','ori') else (g[3],g[2])
-                    if r in hi and a-hi[r][1]<200 and (hi[r][0]+int(v,0))&0xffffffff==T: print(f'{a:#x} {m} {o} dans {name(a)}')
+                    if r in hi and a-hi[r][1]<200 and (hi[r][0]+int(v,0))&0xffffffff==T: print(f'{a:#x} {m} {o} in {name(a)}')

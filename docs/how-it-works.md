@@ -44,7 +44,7 @@ Whatever happens *between* packs does not exist in the game, as each pack is alo
 | `hits.c` | online: tells the server which bot you have just hit |
 | `pace.h` | how fast each bot drives, so that the field spreads out |
 
-The comments in the code are in French, with one line of English at the top of each file.
+Each file starts with one line that says what it is for.
 
 ## Building without the original tools
 

@@ -1,6 +1,6 @@
 /* Positions beyond 8th, drawn from the digits of the player's own disc. */
 #include "core.h"
-#include "../build/digits.inc" /* digit outlines, taken from the disc by outils/chiffres.py, never in git */
+#include "../build/digits.inc" /* digit outlines, taken from the disc by tools/digits.py, never in git */
 
 /* Positions beyond 8: the game has only 8 panels. It keeps panel 8, we change its picture and tints.
    The digits are polygons, drawn once at load time (face, relief, outline); a rank is composed by pasting them together. */

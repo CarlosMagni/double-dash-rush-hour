@@ -7,10 +7,10 @@ index 38f8e88..71dfc83 100644
 +1.0-beta.95
 diff --git a/server/src/bot_race.rs b/server/src/bot_race.rs
 new file mode 100644
-index 0000000..b54fcdd
+index 0000000..5bc082b
 --- /dev/null
 +++ b/server/src/bot_race.rs
-@@ -0,0 +1,671 @@
+@@ -0,0 +1,677 @@
 +//! What happens between bots and the other karts during a race.
 +//!
 +//! Clients never tell when they hit something. They do report how many items of each kind are on the
@@ -85,7 +85,13 @@ index 0000000..b54fcdd
 +}
 +
 +impl BotRace {
-+    pub fn new(karts: &[Kart], tracks: Vec<Arc<Track>>, poll_karts: &mut [ServerPollKart]) -> Self {
++    /// `speed` is a percentage of the recorded one, if the room has its own.
++    pub fn new(
++        karts: &[Kart],
++        tracks: Vec<Arc<Track>>,
++        poll_karts: &mut [ServerPollKart],
++        speed: Option<usize>,
++    ) -> Self {
 +        let mut bots: heapless::Vec<Option<Bot>, _> = (0u8..)
 +            .zip(karts)
 +            .map(|(i, kart)| {
@@ -93,7 +99,7 @@ index 0000000..b54fcdd
 +                    return None;
 +                }
 +                let poll_kart = poll_karts.iter_mut().find(|kart| kart.kart_index == i)?;
-+                Some(Bot::new(bots::index(kart.client_pk()), &tracks, poll_kart))
++                Some(Bot::new(bots::index(kart.client_pk()), &tracks, poll_kart, speed))
 +            })
 +            .collect();
 +        casting::settle(poll_karts, |i| bots::is_bot(karts[i as usize].client_pk()));
@@ -528,7 +534,7 @@ index 0000000..b54fcdd
 +        let person = Kart::new(pk, b'P'.into(), heapless::Vec::new().into(), heapless::Vec::new());
 +        let room = [bots::kart(0), bots::kart(1), person];
 +        let mut poll_karts = [0, 1, 2].map(poll_kart);
-+        let mut race = BotRace::new(&room, tracks[0].clone(), &mut poll_karts);
++        let mut race = BotRace::new(&room, tracks[0].clone(), &mut poll_karts, None);
 +        let mut karts = vec![None; 3];
 +        let mut rng = ChaCha20Rng::seed_from_u64(0);
 +        for frame in MIN_CLIENT_FRAME + 1..1500 {
@@ -573,7 +579,7 @@ index 0000000..b54fcdd
 +                for kart in &mut poll_karts {
 +                    kart.character_ids = crate::room::random_characters(&mut rng);
 +                }
-+                BotRace::new(&room, tracks.clone(), &mut poll_karts);
++                BotRace::new(&room, tracks.clone(), &mut poll_karts, None);
 +                assert!(poll_karts.iter().all(|kart| kart.character_ids[0] != kart.character_ids[1]));
 +            }
 +        }
@@ -610,7 +616,7 @@ index 0000000..b54fcdd
 +                    course_index: 0,
 +                })
 +                .collect();
-+            let mut race = BotRace::new(&room, tracks.clone(), &mut poll_karts);
++            let mut race = BotRace::new(&room, tracks.clone(), &mut poll_karts, None);
 +            let mut karts: Vec<Option<ServerRaceKart>> = vec![None; 7];
 +            let mut past: Vec<ServerRaceKart> = vec![];
 +            let (mut hit, mut thrown, mut gone, mut events) = (None, 0, 0, 0);
@@ -684,10 +690,10 @@ index 0000000..b54fcdd
 +}
 diff --git a/server/src/bots.rs b/server/src/bots.rs
 new file mode 100644
-index 0000000..5b488ef
+index 0000000..e737f1b
 --- /dev/null
 +++ b/server/src/bots.rs
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,856 @@
 +//! CPU karts for worldwide Versus FFA rooms.
 +//!
 +//! A bot replays a kart recorded in a `.gkr` replay, re-timed by a per-bot speed and shifted to its
@@ -746,7 +752,7 @@ index 0000000..5b488ef
 +type TrackKey = ([u8; 32], u8);
 +
 +static COUNT: AtomicUsize = AtomicUsize::new(0);
-+/// Percentage of the recorded speed.
++/// Percentage of the recorded speed, for rooms where nobody can choose it.
 +static SPEED: AtomicUsize = AtomicUsize::new(100);
 +/// Whether bots throw items at the others.
 +static ITEMS: AtomicBool = AtomicBool::new(false);
@@ -939,8 +945,8 @@ index 0000000..5b488ef
 +    shift: f32,
 +}
 +
-+pub fn style(bot: usize, track_count: usize) -> (usize, Style) {
-+    let base = SPEED.load(Ordering::Relaxed) as f32 / 100.0;
++pub fn style(bot: usize, track_count: usize, speed: Option<usize>) -> (usize, Style) {
++    let base = speed.unwrap_or_else(|| SPEED.load(Ordering::Relaxed)) as f32 / 100.0;
 +    let (speed, shift) = if bot < track_count { (1.0, 0.0) } else { STYLES[bot] };
 +    (bot % track_count, Style { speed: base * speed, shift })
 +}
@@ -1009,7 +1015,8 @@ index 0000000..5b488ef
 +            slot: GRID[poll_kart.start_index as usize],
 +            character_ids: poll_kart.character_ids,
 +            kart_id: poll_kart.kart_id,
-+            swapped: poll_kart.swapped,
++            // The rest is about the recorded race, see `kart_total`.
++            swapped: poll_kart.swapped & 1,
 +        };
 +        if !finished {
 +            return None;
@@ -1250,8 +1257,13 @@ index 0000000..5b488ef
 +
 +impl Bot {
 +    /// Settles which recording each bot follows, for the whole race.
-+    pub fn new(index: usize, tracks: &[Arc<Track>], kart: &mut ServerPollKart) -> Self {
-+        let (track, style) = style(index, tracks.len());
++    pub fn new(
++        index: usize,
++        tracks: &[Arc<Track>],
++        kart: &mut ServerPollKart,
++        speed: Option<usize>,
++    ) -> Self {
++        let (track, style) = style(index, tracks.len(), speed);
 +        let track = tracks[track].clone();
 +        kart.character_ids = track.character_ids;
 +        kart.kart_id = track.kart_id;
@@ -1495,7 +1507,7 @@ index 0000000..5b488ef
 +            swapped: 0,
 +            course_index: 0,
 +        };
-+        Bot::new(index, tracks, &mut kart)
++        Bot::new(index, tracks, &mut kart, None)
 +    }
 +
 +    /// `BOTS_DIR=dir cargo test bots` checks what clients would receive for every recording.
@@ -1507,6 +1519,8 @@ index 0000000..5b488ef
 +            let (mut respawns, mut top, mut shake) = (0, 0.0f32, vec![]);
 +            for index in 0..STYLES.len() {
 +                let mut bot = bot(index, tracks);
++                // Whoever was recorded may have sent more than that bit.
++                assert!(bot.track.swapped < 2);
 +                let states: Vec<_> = (MIN_CLIENT_FRAME + 1..16000).map(|f| bot.step(f, None)).collect();
 +                for [a, b] in states.array_windows() {
 +                    let speed = f32::from(b.vel_x).hypot(f32::from(b.vel_z)) / 32.0 * VEL;
@@ -1538,7 +1552,7 @@ index 0000000..5b488ef
 +}
 diff --git a/server/src/casting.rs b/server/src/casting.rs
 new file mode 100644
-index 0000000..7754d40
+index 0000000..1b34070
 --- /dev/null
 +++ b/server/src/casting.rs
 @@ -0,0 +1,251 @@
@@ -1714,7 +1728,7 @@ index 0000000..7754d40
 +                tracks.get(i % tracks.len().max(1)).map(|track| track.cast())
 +            })
 +            .collect();
-+        BotRace::new(&room, all[tracks].clone(), &mut karts);
++        BotRace::new(&room, all[tracks].clone(), &mut karts, None);
 +        assert!(karts.iter().map(|kart| kart.kart_index).eq([6, 0, 1, 2, 7, 3, 4, 5]));
 +        for kart in &karts {
 +            let i = kart.kart_index as usize;
@@ -1784,7 +1798,7 @@ index 0000000..7754d40
 +            swapped: 0,
 +            course_index: 0,
 +        };
-+        let mut bot = bots::Bot::new(0, &all[0], &mut kart);
++        let mut bot = bots::Bot::new(0, &all[0], &mut kart, None);
 +        let recorded = kart.kart_id;
 +        let low = bot.step(1000, None).pos_y;
 +        kart.kart_id = KartId::Donkey;
@@ -1813,30 +1827,22 @@ index e29989e..2a249bd 100644
                          });
                          let Ok(main) = main else {
 diff --git a/server/src/config/mod.rs b/server/src/config/mod.rs
-index f8bc796..76de701 100644
+index f8bc796..aa6aa86 100644
 --- a/server/src/config/mod.rs
 +++ b/server/src/config/mod.rs
-@@ -14,6 +14,7 @@ use log::{info, warn};
- use crate::config::denied_clients::DeniedClients;
- use crate::config::denied_names::DeniedNames;
- use crate::formats::online;
-+use crate::kart_total;
- 
- mod credential;
- mod denied_clients;
-@@ -23,6 +24,11 @@ mod denied_names;
+@@ -23,6 +23,11 @@ mod denied_names;
  pub struct Config {
      pub name: String,
      pub url: String,
 +    /// At most this many bots fill a room up.
 +    pub bots: usize,
++    /// Unless somebody in the room can choose it.
 +    pub bots_speed: usize,
 +    pub bots_items: usize,
-+    pub karts: u8,
      pub motd: heapless::String<{ online::MAX_MOTD_LENGTH }>,
      pub shards: usize,
      pub buffers_per_shard: usize,
-@@ -39,6 +45,8 @@ pub struct Config {
+@@ -39,6 +44,8 @@ pub struct Config {
      pub denied_names: DeniedNames,
  }
  
@@ -1845,29 +1851,23 @@ index f8bc796..76de701 100644
  impl Config {
      pub fn read(config_path: Option<&Path>, credentials_path: &Path) -> Result<Self> {
          let config_path = config_path.unwrap_or_else(|| "run".as_ref());
-@@ -79,6 +87,10 @@ impl Default for Config {
+@@ -79,6 +86,9 @@ impl Default for Config {
          Self {
              name: "DDD Dev Server".to_owned(),
              url: "https://dev.ddd.gg".to_owned(),
 +            bots: MAX_BOTS,
 +            bots_speed: 100,
 +            bots_items: 0,
-+            karts: kart_total::DEFAULT,
              motd: "It works!!".try_into().unwrap(),
              shards: 0,
              buffers_per_shard: 5000,
-@@ -136,6 +148,14 @@ impl Ini for Config {
+@@ -136,6 +146,9 @@ impl Ini for Config {
              "name" => parse_string(&mut self.name),
              "url" => parse_string(&mut self.url),
              "motd" => parse_motd(&mut self.motd),
 +            "bots" => parse_number(&mut self.bots, MAX_BOTS),
 +            "bots_speed" => parse_number(&mut self.bots_speed, 110),
 +            "bots_items" => parse_number(&mut self.bots_items, 1),
-+            "karts" => parse(&mut self.karts, key, value, |value| {
-+                let value = value.parse()?;
-+                anyhow::ensure!(kart_total::RANGE.contains(&value));
-+                Ok(value & !1)
-+            }),
              "shards" => parse_number(&mut self.shards, 4096),
              "buffers_per_shard" => parse_number(&mut self.buffers_per_shard, 65536),
              "max_connections_per_shard" => parse_number(&mut self.max_connections_per_shard, 65536),
@@ -1928,79 +1928,156 @@ index ea0e9fc..a6d6485 100644
          fn choose(
 diff --git a/server/src/kart_total.rs b/server/src/kart_total.rs
 new file mode 100644
-index 0000000..10977f4
+index 0000000..2058b19
 --- /dev/null
 +++ b/server/src/kart_total.rs
-@@ -0,0 +1,71 @@
-+//! Rush Hour addition, not part of DDD: total number of karts, counting those that patched clients add beyond 8.
+@@ -0,0 +1,148 @@
++//! Rush Hour addition, not part of DDD: total number of karts, counting those that patched clients
++//! add beyond 8, and how good the bots are.
 +//!
-+//! It travels both ways in the `swapped` octet of the poll karts, that stock clients only read for
-+//! their own karts: `touched << 7 | total / 2 << 1 | swapped`. Hence even totals only.
++//! Both travel in the `swapped` octet of the poll karts, that stock clients only read for their own
++//! karts: `touched << 7 | code << 1 | swapped`, where `code` is `16 + 9 * level + (total - 8) / 2`
++//! for even totals from 8 to 24. Any other code, such as the 4 to 15 of older patches, counts as a
++//! client without the patch.
 +
 +use std::ops::RangeInclusive;
 +
++use crate::crypto::PublicKey;
 +use crate::formats::online::ServerPollKart;
 +
-+pub const DEFAULT: u8 = 8;
-+/// The emulated console gives up past that online.
-+pub const MAX: u8 = 24;
-+pub const RANGE: RangeInclusive<u8> = 8..=100;
++const CODES: RangeInclusive<u8> = 16..=51;
++const TOTAL_COUNT: u8 = 9;
++/// Percentage of the recorded speed for each level. Not even steps: near the top, a little is a lot.
++const SPEEDS: [usize; 4] = [80, 85, 88, 90];
 +
-+/// Turns the choices of the people into one total, the same for everyone.
++/// Gives everyone the choice of the first person, the only one who gets to choose. Returns how fast
++/// bots go, or `None` without a choice.
 +///
-+/// `total` is the one of the room: it stays from one race to the next until somebody touches it.
-+pub fn settle(total: &mut u8, karts: &mut [ServerPollKart], is_bot: impl Fn(u8) -> bool) {
-+    let choice = |kart: &ServerPollKart| {
-+        Some(kart.swapped & 0x7e).filter(|choice| RANGE.contains(choice))
-+    };
-+    let people = || karts.iter().filter(|kart| !is_bot(kart.kart_index));
-+    // Whoever changed the number decides. Otherwise it is the one that people have on screen.
-+    let touched = people().filter(|kart| kart.swapped >> 7 != 0).filter_map(choice).max();
-+    let shown = people().filter_map(choice).max();
-+    *total = touched.or(shown).unwrap_or(*total).min(MAX);
-+    // Somebody without the patch, or whose vote never came: nobody gets more karts.
-+    let patched = people().all(|kart| choice(kart).is_some());
-+    for kart in karts {
-+        let total = if patched && !is_bot(kart.kart_index) { *total } else { 0 };
-+        kart.swapped = total | kart.swapped & 1;
++/// Only the first `vote_count` karts come from votes, the server filled the others. `person` tells
++/// who drives a kart, except for bots. `last` is who chose what, from one race to the next.
++pub fn settle(
++    last: &mut Option<(PublicKey, u8)>,
++    karts: &mut [ServerPollKart],
++    vote_count: usize,
++    person: impl Fn(u8) -> Option<PublicKey>,
++) -> Option<usize> {
++    let mut people = vec![];
++    for (i, kart) in karts.iter_mut().enumerate() {
++        let code = Some(kart.swapped >> 1 & 0x3f).filter(|code| CODES.contains(code));
++        kart.swapped &= 1;
++        if let Some(pk) = person(kart.kart_index) {
++            people.push((kart.kart_index, pk, i < vote_count, code));
++        }
 +    }
++    // Votes come in any order.
++    people.sort_by_key(|x| x.0);
++    let &(_, first, voted, code) = people.first()?;
++    if voted {
++        *last = code.map(|code| (first, code));
++    }
++    // Without a vote, their own last choice also tells that they have the patch. Somebody else's
++    // would not.
++    let code = last.filter(|(pk, _)| *pk == first)?.1;
++    // Somebody without the patch, or whose vote never came: nobody gets more karts, rather than two
++    // different races.
++    if people[1..].iter().all(|x| x.3.is_some()) {
++        for kart in karts.iter_mut().filter(|kart| person(kart.kart_index).is_some()) {
++            kart.swapped |= code << 1;
++        }
++    }
++    Some(SPEEDS[((code - CODES.start()) / TOTAL_COUNT) as usize])
 +}
 +
 +#[cfg(test)]
-+mod tests {
++pub mod tests {
 +    use super::*;
 +    use crate::formats::online::{CharacterId, KartId};
 +
-+    /// Two people in karts 0 and 7, that voted in the other order, and a bot in kart 1.
-+    fn race(total: &mut u8, a: u8, b: u8) -> [u8; 3] {
-+        let mut karts = [(7, b), (0, a), (1, 201)].map(|(kart_index, swapped)| ServerPollKart {
++    const TOUCHED: u8 = 1 << 7;
++
++    /// What people send for this many karts at this level.
++    pub const fn octet(total: u8, level: u8) -> u8 {
++        (16 + 9 * level + (total - 8) / 2) << 1
++    }
++
++    /// Person `a` in kart 2 and `b` in kart 7, that voted in the other order unless they did not,
++    /// and a bot in kart 0.
++    fn race(
++        last: &mut Option<(PublicKey, u8)>,
++        a: (u8, Option<u8>),
++        b: (u8, Option<u8>),
++    ) -> ([u8; 3], Option<usize>) {
++        let mut votes = [(7, b.1), (2, a.1), (0, None)];
++        votes.sort_by_key(|vote| vote.1.is_none());
++        let mut karts = votes.map(|(kart_index, vote)| ServerPollKart {
 +            kart_index,
 +            start_index: 0,
 +            character_ids: [CharacterId::Mario, CharacterId::Luigi],
 +            kart_id: KartId::Mario,
-+            swapped,
++            swapped: vote.unwrap_or(0),
 +            course_index: 0,
 +        });
-+        settle(total, &mut karts, |i| i == 1);
-+        [karts[1].swapped, karts[0].swapped, karts[2].swapped]
++        let vote_count = votes.iter().filter(|vote| vote.1.is_some()).count();
++        let speed = settle(last, &mut karts, vote_count, |i| match i {
++            2 => Some([a.0; 32]),
++            7 => Some([b.0; 32]),
++            _ => None,
++        });
++        let octet = |i| karts.iter().find(|kart| kart.kart_index == i).unwrap().swapped;
++        ([2, 7, 0].map(octet), speed)
 +    }
 +
 +    #[test]
-+    fn everyone_gets_the_same_total() {
-+        const TOUCHED: u8 = 1 << 7;
-+        let mut total = DEFAULT;
-+        // Nobody touched it: the largest number on screen, never past MAX. Bots lose theirs.
-+        assert_eq!(race(&mut total, 8, 8), [8, 8, 1]);
-+        assert_eq!(race(&mut total, 16, 48 | 1), [24, 24 | 1, 1]);
-+        // Whoever touched it wins, even to go down, and the largest one if both did.
-+        assert_eq!(race(&mut total, TOUCHED | 8 | 1, 24), [8 | 1, 8, 1]);
-+        assert_eq!(race(&mut total, TOUCHED | 12, TOUCHED | 16), [16, 16, 1]);
-+        // A stock client gets its own octet back.
-+        assert_eq!(race(&mut total, TOUCHED | 12, 1), [0, 1, 1]);
-+        assert_eq!(race(&mut total, 12, 0), [0, 0, 1]);
-+        // Out of range.
-+        assert_eq!(race(&mut total, TOUCHED | 102, TOUCHED | 6), [0, 0, 1]);
-+        assert_eq!(total, 12);
++    fn codes() {
++        assert_eq!([octet(8, 0), octet(24, 0), octet(8, 2), octet(24, 3)], [32, 48, 68, 102]);
++        for code in 0u8..64 {
++            let vote = (1, Some(code << 1));
++            let speed = code.checked_sub(16).and_then(|i| SPEEDS.get(i as usize / 9)).copied();
++            let octet = if speed.is_some() { code << 1 } else { 0 };
++            assert_eq!(race(&mut None, vote, vote), ([octet, octet, 0], speed), "{code}");
++        }
++    }
++
++    #[test]
++    fn the_first_person_decides() {
++        let last = &mut None;
++        let (many, few) = (octet(24, 0), octet(12, 3));
++        // Neither the largest number nor whoever touched it. The other bits stay with their owner.
++        assert_eq!(race(last, (1, Some(few | 1)), (2, Some(TOUCHED | many))), ([few | 1, few, 0], Some(90)));
++        assert_eq!(race(last, (1, Some(TOUCHED | many)), (2, Some(few | 1))), ([many, many | 1, 0], Some(80)));
++    }
++
++    /// Two different races would be worse than 8 karts.
++    #[test]
++    fn everyone_needs_the_patch() {
++        let last = &mut None;
++        let new = octet(16, 1);
++        // Stock clients, and older patches with 8 to 24 karts, that they may have touched.
++        for old in [0, 1].into_iter().chain((8..=24).step_by(2)).flat_map(|x| [x, TOUCHED | x]) {
++            // Bots go at the pace that the first person chose, if they could.
++            assert_eq!(race(last, (1, Some(new)), (2, Some(old))), ([0, old & 1, 0], Some(85)), "{old}");
++            assert_eq!(race(last, (1, Some(old)), (2, Some(new))), ([old & 1, 0, 0], None), "{old}");
++            assert_eq!(race(last, (1, Some(old)), (2, Some(old))), ([old & 1, old & 1, 0], None), "{old}");
++        }
++    }
++
++    #[test]
++    fn missing_votes() {
++        let last = &mut None;
++        let (a, b) = (octet(24, 3), octet(12, 0));
++        // The first person never chose anything: they may not have the patch.
++        assert_eq!(race(last, (1, None), (2, Some(b))), ([0, 0, 0], None));
++        assert_eq!(race(last, (1, None), (2, None)), ([0, 0, 0], None));
++        // Then they do, and it stays.
++        assert_eq!(race(last, (1, Some(a)), (2, Some(b))), ([a, a, 0], Some(90)));
++        assert_eq!(race(last, (1, None), (2, Some(b))), ([a, a, 0], Some(90)));
++        // The others may not have the patch either.
++        assert_eq!(race(last, (1, None), (2, Some(1))), ([0, 1, 0], Some(90)));
++        assert_eq!(race(last, (1, None), (2, None)), ([0, 0, 0], Some(90)));
++        assert_eq!(race(last, (1, Some(a)), (2, None)), ([0, 0, 0], Some(90)));
++        // Somebody new comes first: what the last one chose does not tell what they have.
++        assert_eq!(race(last, (3, None), (2, Some(b))), ([0, 0, 0], None));
++        assert_eq!(race(last, (2, Some(b)), (3, Some(a))), ([b, b, 0], Some(80)));
 +    }
 +}
 diff --git a/server/src/lib.rs b/server/src/lib.rs
@@ -2055,10 +2132,15 @@ index 91abb17..bc51281 100644
          options, &config, &update, &courses, &server_k, shards, senders, receiver, state_path,
      )?;
 diff --git a/server/src/room.rs b/server/src/room.rs
-index 5540ab5..e384b34 100644
+index 5540ab5..c09b4d7 100644
 --- a/server/src/room.rs
 +++ b/server/src/room.rs
-@@ -15,11 +15,14 @@ use log::debug;
+@@ -11,15 +11,18 @@ use anyhow::{Context, Result};
+ use heapless::Deque;
+ use heapless::linear_map::{self, LinearMap};
+ use jiff::Timestamp;
+-use log::debug;
++use log::{debug, info};
  use rand::seq::SliceRandom;
  use rand::{Rng, RngExt, SeedableRng};
  
@@ -2073,11 +2155,12 @@ index 5540ab5..e384b34 100644
  use crate::mmr;
  use crate::pack::Pack;
  use crate::player;
-@@ -47,8 +50,11 @@ pub struct Room {
+@@ -47,8 +50,12 @@ pub struct Room {
      start: Instant,
      rng: ChaCha20Rng,
      previous_races_course_indices: Deque<u8, COURSE_INDEX_HISTORY_COUNT>,
-+    kart_total: Option<u8>,
++    /// Who chose the number of karts and the level of the bots, and what.
++    kart_choice: Option<(PublicKey, u8)>,
  }
  
 +const BOTS_DELAY: Duration = Duration::from_secs(25);
@@ -2085,15 +2168,15 @@ index 5540ab5..e384b34 100644
  impl Room {
      pub fn new_worldwide(
          mode_index: ModeIndex,
-@@ -173,6 +179,7 @@ impl Room {
+@@ -173,6 +180,7 @@ impl Room {
              start: Instant::now(),
              rng: ChaCha20Rng::from_rng(rng),
              previous_races_course_indices: Deque::new(),
-+            kart_total: None,
++            kart_choice: None,
          }
      }
  
-@@ -196,6 +203,10 @@ impl Room {
+@@ -196,6 +204,10 @@ impl Room {
          &self.karts
      }
  
@@ -2104,7 +2187,7 @@ index 5540ab5..e384b34 100644
      pub fn player_count(&self) -> usize {
          self.karts.iter().map(|kart| kart.players().len()).sum()
      }
-@@ -288,7 +299,18 @@ impl Room {
+@@ -288,7 +300,18 @@ impl Room {
      }
  
      pub fn room_state(&self, client_pk: &PublicKey) -> ServerRoomStateMain {
@@ -2124,18 +2207,17 @@ index 5540ab5..e384b34 100644
      }
  
      pub const fn has_team_state(&self) -> bool {
-@@ -379,6 +401,10 @@ impl Room {
+@@ -379,6 +402,9 @@ impl Room {
          guest_karts: heapless::Vec<Kart, MAX_CLIENT_KART_COUNT>,
      ) -> Result<bool> {
          anyhow::ensure!(guest_karts.len() <= self.max_client_kart_count);
-+        self.kart_total.get_or_insert(config.karts);
 +        if !self.has_room_lock() {
 +            self.make_room(guest_karts.len());
 +        }
          if !self.has_room_lock() && self.karts.len() + guest_karts.len() <= self.max_kart_count {
              self.karts.extend(guest_karts);
              Ok(false)
-@@ -390,6 +416,51 @@ impl Room {
+@@ -390,6 +416,57 @@ impl Room {
          }
      }
  
@@ -2170,32 +2252,39 @@ index 5540ab5..e384b34 100644
 +        }
 +    }
 +
-+    fn start_bots(&mut self) {
++    fn start_bots(&mut self, speed: Option<usize>) {
 +        let State::Race { poll_state, bots, .. } = &mut self.state else { return };
 +        let selected = &poll_state.karts[poll_state.selected_kart_index as usize];
 +        let tracks = bots::tracks(self.pack.hash(), selected.course_index);
-+        *bots = BotRace::new(&self.karts, tracks, &mut poll_state.karts);
++        *bots = BotRace::new(&self.karts, tracks, &mut poll_state.karts, speed);
 +    }
 +
-+    fn settle_kart_total(&mut self) {
-+        let State::Race { poll_state, .. } = &mut self.state else { return };
-+        let is_bot = |i: u8| bots::is_bot(self.karts[i as usize].client_pk());
-+        let total = self.kart_total.get_or_insert(kart_total::DEFAULT);
-+        kart_total::settle(total, &mut poll_state.karts, is_bot);
++    /// Returns the speed of the bots.
++    fn settle_kart_total(&mut self, vote_count: usize) -> Option<usize> {
++        let State::Race { poll_state, .. } = &mut self.state else { return None };
++        let person =
++            |i: u8| Some(*self.karts[i as usize].client_pk()).filter(|pk| !bots::is_bot(pk));
++        let speed =
++            kart_total::settle(&mut self.kart_choice, &mut poll_state.karts, vote_count, person);
++        let sent: Vec<_> =
++            poll_state.karts.iter().map(|kart| (kart.kart_index, kart.swapped >> 1)).collect();
++        info!("Room {}: codes {sent:?}, bot speed {speed:?}", self.id);
++        speed
 +    }
 +
      pub fn set_spectating(&mut self, client_pk: &PublicKey, spectating: bool) -> bool {
          if self.host_pk.is_none() || self.has_room_lock() {
              return self.spectating_karts.contains_key(client_pk);
-@@ -636,6 +707,7 @@ impl Room {
+@@ -636,6 +713,8 @@ impl Room {
                  self.host_pk.is_some(),
                  &mut self.previous_races_course_indices,
              );
-+            self.settle_kart_total();
++            // Bots never vote: there are none.
++            self.settle_kart_total(self.karts.len());
          }
          Ok(())
      }
-@@ -667,6 +739,7 @@ impl Room {
+@@ -667,6 +746,7 @@ impl Room {
              states,
              lightning_available_frame,
              clients,
@@ -2203,7 +2292,7 @@ index 5540ab5..e384b34 100644
              ..
          } = &mut self.state
          else {
-@@ -731,6 +804,11 @@ impl Room {
+@@ -731,6 +811,11 @@ impl Room {
              anyhow::ensure!(*item_count <= 64);
          }
          if !client_karts.is_empty() {
@@ -2215,7 +2304,7 @@ index 5540ab5..e384b34 100644
              let client = match clients.entry(*client_pk) {
                  linear_map::Entry::Occupied(o) => o.into_mut(),
                  linear_map::Entry::Vacant(v) => v.insert(RaceClient::default()).unwrap(),
-@@ -811,9 +889,14 @@ impl Room {
+@@ -811,9 +896,14 @@ impl Room {
              }
              for item_event in &mut client_kart.item_events {
                  item_event.event_frame = 0;
@@ -2233,7 +2322,7 @@ index 5540ab5..e384b34 100644
                      if *item_id == ItemId::Lightning {
                          *lightning_available_frame = server_frame.checked_add((10 + 30) * 60);
                      }
-@@ -863,7 +946,7 @@ impl Room {
+@@ -863,7 +953,7 @@ impl Room {
          };
  
          if !self.has_room_lock() {
@@ -2242,7 +2331,7 @@ index 5540ab5..e384b34 100644
          }
          self.spectating_karts.retain(|client_pk, _| present(client_pk));
  
-@@ -874,35 +957,54 @@ impl Room {
+@@ -874,35 +964,54 @@ impl Room {
              let has_host_spectating_kart = || self.spectating_karts.contains_key(host_pk);
              anyhow::ensure!(has_host_kart() || has_host_spectating_kart());
          } else {
@@ -2307,12 +2396,13 @@ index 5540ab5..e384b34 100644
                          }
                          kart.points = kart.mmr(self.mode_index);
                      }
-@@ -938,22 +1040,42 @@ impl Room {
+@@ -938,22 +1047,43 @@ impl Room {
                  host_course_index,
                  deadline,
                  ..
 -            } if Instant::now() >= *deadline => {
 +            } if Instant::now() >= *deadline || people_voted(&self.karts, karts, present) => {
++                let vote_count = karts.len();
                  let course_selection = self.options.course_selection();
 +                // Bots go along with the choices of the people, if they know the course.
 +                let known = |course_index: &u8| bots::has_track(self.pack.hash(), *course_index);
@@ -2353,16 +2443,16 @@ index 5540ab5..e384b34 100644
                      let kart = ServerPollKart {
                          start_index: kart.start_index,
                          kart_index,
-@@ -985,6 +1107,8 @@ impl Room {
+@@ -985,6 +1115,8 @@ impl Room {
                      self.host_pk.is_some(),
                      &mut self.previous_races_course_indices,
                  );
-+                self.start_bots();
-+                self.settle_kart_total();
++                let speed = self.settle_kart_total(vote_count);
++                self.start_bots(speed);
              }
              State::Race {
                  team_state,
-@@ -998,10 +1122,33 @@ impl Room {
+@@ -998,10 +1130,33 @@ impl Room {
                  end_frame,
                  results,
                  batch,
@@ -2397,7 +2487,7 @@ index 5540ab5..e384b34 100644
                  if batch.is_none() && frame >= *end_frame + 5 * 60 {
                      *results = results::compute(
                          self.host_pk.is_some(),
-@@ -1174,7 +1321,9 @@ impl Room {
+@@ -1174,7 +1329,9 @@ impl Room {
                      } else {
                          let spectating_karts = self.spectating_karts.values().flatten();
                          for kart in iter::chain(&self.karts, spectating_karts) {
@@ -2408,7 +2498,7 @@ index 5540ab5..e384b34 100644
                          }
                          self.state = State::new_room(Some(mem::take(states)));
                      }
-@@ -1221,6 +1370,28 @@ fn room_state(
+@@ -1221,6 +1378,28 @@ fn room_state(
      room_state
  }
  
@@ -2437,7 +2527,7 @@ index 5540ab5..e384b34 100644
  fn update_end_frame(
      mode_index: ModeIndex,
      team_state: Option<&ServerTeamStateMain>,
-@@ -1301,6 +1472,7 @@ enum State {
+@@ -1301,6 +1480,7 @@ enum State {
          end_frame: u16,
          results: heapless::Vec<ServerResult, MAX_ROOM_KART_COUNT>,
          batch: Option<Batch>,
@@ -2445,7 +2535,7 @@ index 5540ab5..e384b34 100644
      },
  }
  
-@@ -1403,6 +1575,7 @@ impl State {
+@@ -1403,6 +1583,7 @@ impl State {
              end_frame: MIN_CLIENT_FRAME + 15 * 60 * 60,
              results: heapless::Vec::new(),
              batch: None,
@@ -2453,7 +2543,7 @@ index 5540ab5..e384b34 100644
          }
      }
  }
-@@ -1414,3 +1587,272 @@ pub struct RaceClient {
+@@ -1414,3 +1595,376 @@ pub struct RaceClient {
  }
  
  pub type Inputs = heapless::Vec<Vec<u16>, MAX_KART_PLAYER_COUNT>;
@@ -2464,6 +2554,7 @@ index 5540ab5..e384b34 100644
 +    use std::sync::mpsc::{Receiver, sync_channel};
 +
 +    use super::*;
++    use crate::kart_total::tests::octet;
 +    use crate::rooms::Rooms;
 +
 +    /// A server with only rooms: people are numbers, a frame goes by with `update`.
@@ -2546,6 +2637,12 @@ index 5540ab5..e384b34 100644
 +
 +        /// Goes on until the race, everybody voting at once.
 +        fn start_race(&mut self, person: u8) {
++            self.vote(person, |_| Some(0));
++        }
++
++        /// Same with the `swapped` octet of each person, if they vote at all. Returns the ones they
++        /// get back, in the order of the karts.
++        fn vote(&mut self, person: u8, swapped: impl Fn(u8) -> Option<u8>) -> Vec<(u8, u8)> {
 +            self.room(person, |room| room.start -= BOTS_DELAY);
 +            self.update();
 +            self.room(person, |room| assert!(matches!(room.state, State::Poll { .. })));
@@ -2554,10 +2651,15 @@ index 5540ab5..e384b34 100644
 +                if room.is_spectating(pk) {
 +                    continue;
 +                }
++                let Some(swapped) = swapped(pk[0]) else {
++                    let State::Poll { deadline, .. } = &mut room.state else { panic!() };
++                    *deadline = Instant::now();
++                    continue;
++                };
 +                let kart = ClientPollKart {
 +                    character_ids: [CharacterId::Mario, CharacterId::Luigi],
 +                    kart_id: KartId::Mario,
-+                    swapped: 0,
++                    swapped,
 +                };
 +                let course_index = ClientCourseIndex::Specified(0);
 +                let ready = ClientPollStateReady { karts: [kart].into(), course_index };
@@ -2570,7 +2672,14 @@ index 5540ab5..e384b34 100644
 +                let mut indices: Vec<_> = poll_state.karts.iter().map(|kart| kart.kart_index).collect();
 +                (starts.sort(), indices.sort());
 +                assert!(starts.iter().copied().eq(0..8) && indices.iter().copied().eq(0..8));
-+            });
++                let mut karts = poll_state.karts.to_vec();
++                karts.sort_by_key(|kart| kart.kart_index);
++                let octets = iter::zip(&room.karts, karts);
++                let octets = octets.map(|(kart, poll_kart)| (kart.client_pk(), poll_kart.swapped));
++                let (bots, people): (Vec<_>, Vec<_>) = octets.partition(|x| bots::is_bot(x.0));
++                assert!(bots.iter().all(|bot| bot.1 < 2));
++                people.iter().map(|x| (x.0[0], x.1)).collect()
++            })
 +        }
 +
 +        /// Everybody still there crosses the line, then comes back to the room.
@@ -2724,6 +2833,91 @@ index 5540ab5..e384b34 100644
 +        }
 +        lobby.join(9);
 +        assert_ne!(lobby.room_ids[&[1; 32]], lobby.room_ids[&[9; 32]]);
++    }
++
++    #[test]
++    fn the_first_person_chooses_until_they_leave() {
++        let mut lobby = Lobby::new("first");
++        assert!(!lobby.join(1) && !lobby.join(2));
++        let (many, few) = (octet(24, 3), octet(12, 0));
++        let votes = |person| Some(if person == 1 { many } else { 1 << 7 | few });
++        assert_eq!(lobby.vote(1, votes), [(1, many), (2, many)]);
++        lobby.finish_race(1);
++        lobby.come_back();
++        // Too late to vote: same as the last time.
++        let silent = |person| votes(person).filter(|_| person != 1);
++        assert_eq!(lobby.vote(1, silent), [(1, many), (2, many)]);
++        lobby.finish_race(1);
++        lobby.leave(1);
++        lobby.update();
++        lobby.come_back();
++        // Nobody knows yet whether the next one has the patch.
++        assert_eq!(lobby.vote(2, |_| None), [(2, 0)]);
++        // The first one comes back, but behind.
++        assert!(lobby.join(1));
++        lobby.finish_race(2);
++        lobby.come_back();
++        assert_eq!(lobby.vote(2, votes), [(2, few), (1, few)]);
++    }
++
++    #[test]
++    fn an_older_patch_means_eight_karts() {
++        let mut lobby = Lobby::new("older");
++        assert!(!lobby.join(1) && !lobby.join(2));
++        for old in [1, 2] {
++            // It sends half of the number.
++            let votes = |person| Some(if person == old { 1 << 7 | 24 } else { octet(24, 2) });
++            assert_eq!(lobby.vote(1, votes), [(1, 0), (2, 0)]);
++            lobby.finish_race(1);
++            lobby.come_back();
++        }
++        assert_eq!(lobby.vote(1, |_| Some(octet(24, 2))), [1, 2].map(|i| (i, octet(24, 2))));
++    }
++
++    /// The race starts with the last vote, whoever sends it.
++    #[test]
++    fn the_first_person_chooses_without_bots() {
++        let mut lobby = Lobby::new("no-bots");
++        assert!((1..=8).all(|person| !lobby.join(person)));
++        let octets = lobby.vote(1, |person| Some(octet(8 + 2 * person, 1)));
++        assert!(octets.into_iter().eq((1..=8).map(|person| (person, octet(10, 1)))));
++    }
++
++    /// `BOTS_DIR=dir cargo test room`: bots of rooms open at the same time.
++    #[test]
++    fn rooms_have_their_own_level() {
++        if bots::test_tracks().is_none() {
++            return;
++        }
++        let courses = include_bytes!("bin/courses.bin").as_chunks().0;
++        let pack = Pack::new(courses, &(0..16).collect()).unwrap();
++        assert!(bots::has_track(pack.hash(), 0));
++        // The last one has nobody with the patch: the speed of the configuration.
++        let octets = [octet(24, 0), octet(8, 2), 0];
++        let mut lobbies = ["easy", "hard", "stock"].map(Lobby::new);
++        for lobby in &mut lobbies {
++            lobby.join(1);
++            lobby.room(1, |room| room.pack = pack.clone());
++        }
++        for _ in 0..2 {
++            for (lobby, octet) in iter::zip(&mut lobbies, octets) {
++                assert_eq!(lobby.vote(1, |_| Some(octet)), [(1, octet)]);
++            }
++            let times = lobbies.each_ref().map(|lobby| {
++                lobby.room(1, |room| {
++                    let State::Race { bots, .. } = &room.state else { panic!() };
++                    // From frame 0 instead of the start.
++                    bots.finish_time(1, 0).unwrap() as f32 * 60.0 / 1001.0 + bots::GO
++                })
++            });
++            for (time, speed) in iter::zip(times, [80.0, 88.0, 90.0]) {
++                assert!((time * speed / (times[0] * 80.0) - 1.0).abs() < 1e-3, "{times:?}");
++            }
++            for lobby in &mut lobbies {
++                lobby.finish_race(1);
++                lobby.come_back();
++            }
++        }
 +    }
 +}
 diff --git a/server/src/rooms.rs b/server/src/rooms.rs

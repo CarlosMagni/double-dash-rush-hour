@@ -26,7 +26,7 @@ In `server/run/run/ddd-server.conf`, read at startup:
 | Setting | Meaning |
 |---|---|
 | `bots = 7` | the most bots per worldwide room, 0 to 7. They complete the room to 8 karts and make way for people. |
-| `bots_speed = 88` | their speed, from 50 to 110 percent of the recordings. A few points change a lot: with recordings of good players, 85 is easy and 90 is hard. |
+| `bots_speed = 88` | their speed, from 50 to 110 percent of the recordings, when nobody in the room has the mod. Otherwise, the first player chooses it in the game. |
 | `bots_items = 1` | lets the bots throw items. Off by default, as it still needs work. |
 
 ## Known limits

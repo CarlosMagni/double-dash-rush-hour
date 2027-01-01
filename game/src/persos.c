@@ -17,7 +17,7 @@ void *getKartDB(int kart);                             JEU(getKartDB, 0x8018415c
 static struct { u8 fois, dernier; } perso[PERSOS], caisse[CAISSES];   /* dernier : rang du kart qui l'a pris en dernier */
 static u32 vus[PERSOS * (PERSOS - 1) / 2];             /* par duo, un bit par kart deja pris avec lui */
 static u8 poidsPerso[PERSOS], poidsCaisse[CAISSES];
-static int rang; static u32 empreinte;
+static int rang; static u32 empreinte, graine;       /* graine : le circuit ; hors ligne, celui de la premiere course de la coupe : un kart en plus garde son equipage, et ses points, jusqu'au podium */
 
 static void noter(u32 k, u32 a, u32 b) {
     if (k < CAISSES) { caisse[k].fois++; caisse[k].dernier = rang; }
@@ -49,14 +49,15 @@ static u32 meilleur(u32 circuit) {
 void debuterPersos(void *info) {
     zero(vus, sizeof vus); for (int i = 0; i < PERSOS; i++) { perso[i].fois = perso[i].dernier = 0; poidsPerso[i] = U16(getCharDB(i + 1), 4); }
     for (int i = 0; i < CAISSES; i++) { caisse[i].fois = caisse[i].dernier = 0; poidsCaisse[i] = U32(getKartDB(i), 4); }
-    rang = 8; empreinte = U32(0x803d5b84, 0);          /* circuit */
+    if (EN_LIGNE || !U32(0x803bad54, 0x94)) graine = U32(0x803d5b84, 0);   /* SequenceInfo : courses deja finies de la coupe */
+    rang = 8; empreinte = graine;
     for (int i = 0; i < 8; i++) { char *k = (char *)info + 0x30 + 0x18 * i; void *c = PTR(k, 0), *p = PTR(k, 8), *e = PTR(k, 0x10);
         u32 n = c ? U32(c, 0) : 99, a = p ? U16(p, 0) - 1u : 99, b = e ? U16(e, 0) - 1u : 99;
         noter(n, a, b); OSReport("[12] persos %d : kart %d, %d + %d\n", i + 1, n, a + 1, b + 1); }
 }
 /* k : KartInfo du kart en plus suivant, a appeler dans l'ordre des rangs. */
 void persoSuivant(void *k) {
-    rang++; u32 c = meilleur(U32(0x803d5b84, 0)), n = c >> 16, a = c >> 8 & 255, b = c & 255; noter(n, a, b); empreinte = empreinte * 31 + c;
+    rang++; u32 c = meilleur(graine), n = c >> 16, a = c >> 8 & 255, b = c & 255; noter(n, a, b); empreinte = empreinte * 31 + c;
     zero(k, 0x18); PTR(k, 0) = getKartDB(n); PTR(k, 8) = getCharDB(a + 1); PTR(k, 0x10) = getCharDB(b + 1);
     OSReport("[12] persos %d : kart %d, %d + %d, empreinte %x\n", rang, n, a + 1, b + 1, empreinte);
 }

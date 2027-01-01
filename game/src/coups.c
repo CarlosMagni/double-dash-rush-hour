@@ -35,7 +35,9 @@ static void percute(void *a, void *b) {
 }
 //@enligne bl 0x80299e8c heurt
 int heurt(void *moi, void *a, void *b, f32 *x, f32 *y) {
-    if (EN_LIGNE && CLIENT_COURSE) { percute(a, b); percute(b, a); }
+    if (!dansB && a && b) {                            /* dansB : un kart en plus est dans la paire, et croiser() (douze.c) l'a renumerotee 0 et 1. Ce ne sont pas les karts 0 et 1 du serveur */
+        if (EN_LIGNE && CLIENT_COURSE) { percute(a, b); percute(b, a); } else heurtA(NUMERO(a), NUMERO(b));   /* reseau.c */
+    }
     return forceChoc(moi, a, b, x, y);
 }
 

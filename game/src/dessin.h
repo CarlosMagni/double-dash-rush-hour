@@ -6,6 +6,6 @@ void choisirPinceau(void *image);                      /* J2DPicture qui servira
 void tex(void *timg, f32 x, f32 y, f32 l, f32 h, u32 haut, u32 bas);
 f32 chiffre(int c, f32 x, f32 y, f32 h, u32 haut, u32 bas);
 /* page.c */
-extern int ouverte; void ouvrirPage(int n); int calculerPage(void); void dessinerPage(void *port);
+extern int ouverte, nivPage; void ouvrirPage(int n, int niv); int calculerPage(void); void dessinerPage(void *port);
 /* chiffres.c : chiffres en relief, 64 x 112, pour page.c */
 void ouvrirChiffres(void); void fermerChiffres(void); int chiffrePret(int d); void *chiffrePage(int d);

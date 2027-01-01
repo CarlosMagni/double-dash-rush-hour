@@ -38,17 +38,20 @@ static void creerPaquet(void *rcm);
 static void creer(void *rcm) {
     void *info = PTR(rcm, 0x38); int reste = (EN_LIGNE ? nbEnLigne : nbKarts) - 8; vues = S16(info, 0x20);
     actif = 0; nPaquets = 0; nbCrees = 8; page = 0;
-    OSReport("[12] course : %d karts, %d camera, place libre %d Ko\n", S16(info, 0x1c), vues, placeLibre(PTR(rcm, 0x28)) >> 10);
-    if (S16(info, 0x1c) != 8 || vues < 1 || vues > 2 || reste <= 0) return;
-    preparerChiffres();
-    rcmA = rcm;
 #ifdef DDD
-    enLigne = EN_LIGNE; suivi = 0;
-#ifndef ESSAI_TRAJ
-    if (enLigne)
+    suivi = 0; enLigne = EN_LIGNE;
 #endif
-    if (!suivrePret()) return;
+    OSReport("[12] course : %d karts, %d camera, place libre %d Ko\n", S16(info, 0x1c), vues, placeLibre(PTR(rcm, 0x28)) >> 10);
+    if (S16(info, 0x1c) != 8 || vues < 1 || vues > 2) return;
+    rcmA = rcm;
+#ifdef DDD /* hors ligne : seulement en Grand Prix 150 (RaceInfo : mode, cylindree, demonstration de l'ecran titre), meme a 8 karts ; sans trajectoire, l'IA du jeu */
+    if (!enLigne && niveau >= 0 && U32(info, 8) == 2 && U32(info, 0x10) == 2 && !U32(info, 0x28)) suivrePret(niveau);
 #endif
+    if (reste <= 0) return;
+#ifdef DDD
+    if (enLigne && !suivrePret(nivEnLigne)) return;
+#endif
+    preparerChiffres();
     u32 t0 = tb(); debuterPersos(info); garage(1);
     for (pq = paquets; reste > 0 && pq < paquets + MAX_PAQUETS; pq++) {
         NB = reste < PAR_PAQUET ? reste : PAR_PAQUET; pq->premier = nbCrees - 8;
@@ -136,8 +139,10 @@ static void classer(void) {
 //@bl 0x80188a30 rangs
 void rangs(void *rcm) {
     checkRank(rcm); image++;
-#ifdef ESSAI_FIN /* essai : le joueur passe la ligne tout de suite, pour verifier l'enchainement des courses */
-    { void *moi = PTR(rcm, 0x48); if (!U8(moi, 0x29) && U32(moi, 0x84) > 2000 && U32(moi, 0x84) < 20000) setForceGoal(moi); }
+#ifdef ESSAI_FIN /* essai : le joueur passe la ligne tout de suite, pour verifier l'enchainement des courses ; =2 : des que les 7 autres sont arrives ; =n : juste apres le (n-1)e de tous, donc n-ieme */
+    { void *moi = PTR(rcm, 0x48); int attend = ESSAI_FIN == 2, n = ESSAI_FIN - 1; for (int i = 1; i < 8; i++) { int a = U8(PTR(rcm, 0x48 + 4 * i), 0x29); attend &= 1; if (ESSAI_FIN == 2 && !a) attend |= 2; n -= a; }
+      if (ici()) CHAQUE for (int i = 0; i < NB; i++) n -= U8(PTR(rcmB, 0x48 + 4 * i), 0x29);
+      if (!(ESSAI_FIN == 2 ? attend & 2 : ESSAI_FIN > 2 && n > 0) && !U8(moi, 0x29) && U32(moi, 0x84) > 2000 && U32(moi, 0x84) < (ESSAI_FIN > 1 ? 3500000 : 20000)) { u32 t = U32(moi, 0x84); setForceGoal(moi); if (ESSAI_FIN > 2) U32(moi, 0x84) = t; } }
     if (image % 600 == 0) OSReport("[12] essai fin, image %d, karts en plus %d\n", image, actif);
 #endif
     if (!ici() || suivi) return;
@@ -147,12 +152,24 @@ void rangs(void *rcm) {
     releve();
 }
 
-/* En ligne, DDD n'appelle plus calcRace : meme travail, a chaque image simulee. */
+#ifdef ESSAI_TRACE /* essai : l'etat des karts du jeu toutes les ESSAI_TRACE images, des karts en plus dix fois moins souvent */
+int departDonne(void *rcm);
+static void tracer(void *rcm, void *ctrl, int n, int premier) {
+    for (int i = 0; i < n; i++) { char *k = PTR(ctrl, 0xa0 + 4 * i), *c = PTR(rcm, 0x48 + 4 * i);   /* image, GO, kart, x y z, cap, vitesse, accident, avance, arrive, ms, rang, aplomb (1000 : a plat, 0 : sur la tranche), nez leve, roues au sol, etat de la voiture */
+        OSReport("[T] %d %d %d %d %d %d %d %d %d %x %d %d %d %d %d %d %d %x\n", U32(rcmA, 0x24), departDonne(rcmA), 1 + premier + i, (int)F32(k, 0x23c), (int)F32(k, 0x240), (int)F32(k, 0x244), (int)(F32(k, 0x118) * 1000), (int)(F32(k, 0x138) * 1000),
+            (int)F32(k, 0x448), U32(k, 0x584), (int)(F32(c, 0x54) * 10000), U8(c, 0x29), U32(c, 0x84), U32(c, 0x88), (int)(F32(k, 0x124) * 1000), (int)(F32(k, 0x128) * 1000), U32(k, 0x5a4), U32(k, 0x574)); }
+}
+#define TRACER(rcm) { u32 t = U32(rcm, 0x24); rcmA = rcm; if (t % ESSAI_TRACE == 0) tracer(rcm, gCTRL, 8, 0); if (ici() && t % (10 * ESSAI_TRACE) == 0) CHAQUE tracer(rcmB, bCtrl, NB, 8 + pq->premier); }
+#else
+#define TRACER(rcm)
+#endif
+
+/* Karts qui suivent les trajectoires : meme travail, a chaque image simulee (en ligne, DDD n'appelle plus calcRace). */
 //@bl 0x80188b10 rangsSuivi
 void rangsSuivi(void *rcm) {
-    checkKart(rcm); if (!suivi || !ici()) return;
-    CHAQUE { entrer(); checkKart(rcmB); checkRank(rcmB); sortir(); }
-    classer(); bornerA(); releve(); releveSuivi();
+    checkKart(rcm); TRACER(rcm) if (!suivi) return;
+    if (ici()) { CHAQUE { entrer(); checkKart(rcmB); checkRank(rcmB); sortir(); } classer(); if (enLigne) bornerA(); releve(); }
+    releveSuivi();
 }
 
 //@bl 0x80188bdc avantUpdate
@@ -241,6 +258,20 @@ __asm__(".globl crochetChocs\ncrochetChocs: bl chocsCroises\n li 24, 0\n b suite
 u8 rangAffiche[8];
 __asm__(".globl crochetRang\ncrochetRang: stwu 1, -16(1)\n stw 12, 8(1)\n mfcr 0\n stw 0, 12(1)\n lwz 0, 0x88(3)\n lis 12, actif@ha\n lbz 12, actif@l(12)\n cmpwi 12, 0\n beq 1f\n"
     " lha 0, 2(3)\n lis 12, rangAffiche@ha\n addi 12, 12, rangAffiche@l\n lbzx 0, 12, 0\n1: lwz 12, 12(1)\n mtcrf 0xff, 12\n lwz 12, 8(1)\n addi 1, 1, 16\n blr\n"); /* sans karts en plus : le rang du jeu, tel quel */
+
+/* Tirage des objets. Le rang du jeu ne compte que les 8 karts de A : un 5e sur 24 pouvait etre servi comme un 5e sur 8, carapace bleue comprise.
+   En ligne, c'est le serveur qui tire : DDD lui envoie ce rang - 1 (RaceClient::write, seul appel de KartChecker::rank), qui ne lui sert qu'a cela. */
+//@ddd 0x803135a0 rangTirage
+int rangTirage(void *checker) { return actif ? ligneObjets(rangVrai[S16(checker, 2)], nbCrees) + 1 : U32(checker, 0x88); }
+/* Hors ligne, joueur et IA : slotItem lit le rang au milieu de ses calculs, on le lui prete le temps du tirage. Pas plus longtemps : la carapace bleue cherche le rang 1 juste apres. */
+u32 slotItem(void *, u32 kart, u32 perso); JEU(slotItem, 0x8020c9b8)
+//@bl 0x8020b034 tirage
+u32 tirage(void *mgr, u32 kart, u32 perso) {
+    void *c = PTR(gRCM, 0x48 + 4 * kart); u32 vrai = U32(c, 0x88), objet;
+    U32(c, 0x88) = rangTirage(c); objet = slotItem(mgr, kart, perso);
+    if (actif) OSReport("[12] tirage : kart %d, place %d sur %d, ligne %d, objet %d\n", kart, rangVrai[kart], nbCrees, U32(c, 0x88) - 1, objet);
+    U32(c, 0x88) = vrai; return objet;
+}
 
 #ifdef ESSAI_COURSE /* essai : force le circuit (ECourseID) et la cylindree 150 : en 50, Luigi Circuit a un mur au milieu */
 //@essai ESSAI_COURSE b 0x801cebac essaiCourse

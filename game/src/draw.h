@@ -7,6 +7,6 @@ void selectBrush(void *image);                      /* J2DPicture that will be u
 void tex(void *timg, f32 x, f32 y, f32 l, f32 h, u32 high, u32 low);
 f32 digit(int c, f32 x, f32 y, f32 h, u32 high, u32 low);
 /* screen.c */
-extern int opened, screenLevel; void openScreen(int n, int level); int updateScreen(void); void drawScreen(void *port);
+extern int opened, screenLevel, fanCourses; void openScreen(int n, int level); int updateScreen(void); void drawScreen(void *port);
 /* digits.c: relief digits, 64 x 112, for screen.c */
 void openDigits(void); void closeDigits(void); int digitReady(int d); void *screenDigit(int d);

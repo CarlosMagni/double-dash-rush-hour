@@ -45,8 +45,9 @@ static void create(void *rcm) {
     OSReport("[12] course : %d karts, %d camera, place libre %d Ko\n", S16(info, 0x1c), views, freeSpace(PTR(rcm, 0x28)) >> 10);
     if (S16(info, 0x1c) != 8 || views < 1 || views > 2) return;
     rcmA = rcm;
-#ifdef DDD /* offline: only in Grand Prix 150 (RaceInfo: mode, engine class, title screen demo), even with 8 karts; without a trajectory, the game's AI */
-    if (!online && levelOf >= 0 && U32(info, 8) == 2 && U32(info, 0x10) == 2 && !U32(info, 0x28)) followReady(levelOf);
+#ifdef DDD /* offline: only in 150, Grand Prix or fan courses, which run as VS with 8 karts (RaceInfo: mode, engine class, title screen demo), even with 8 karts; without a trajectory, the game's AI */
+    if (!online && levelOf >= 0 && (U32(info, 8) == 2 || U32(info, 8) == 3) && U32(info, 0x10) == 2 && !U32(info, 0x28)) followReady(levelOf);
+    else if (!online) gridLap();
 #endif
     if (remaining <= 0) return;
 #ifdef DDD

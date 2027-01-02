@@ -101,7 +101,7 @@ int encode(int n, int level);
 #define LOOPS ((void *)0x91811020)                 /* trajectories, between the packs and the heap (ddd.c); copied there at boot, checksum in the word before */
 extern int wish; extern u8 countTouched; int roomBots(void); int iChoose(void); int wantedCode(void);   /* vote.c: code wanted online */
 extern int following, onlineCount, onlineLevel; extern u8 online;     /* suivi: added karts (and the game's AI offline) held by network.c; online: ONLINE as seen from A, at creation */
-int heldAI(int i); int followReady(int levelOf); void follow(void); void onGrid(int k, f32 *pos); void onShock(int k); void bumpA(u32 a, u32 b); void clampA(void); void followReport(void); int loopsValid(void);
+int heldAI(int i); int followReady(int levelOf); void gridLap(void); int placeOnLap(const f32 *from, f32 *pos, f32 *dir, f32 back, f32 across); void follow(void); void onGrid(int k, f32 *pos); void onShock(int k); void bumpA(u32 a, u32 b); void clampA(void); void followReport(void); int loopsValid(void);
 void itemHit(void *game, void *item); int bot(u32 i);   /* hits.c; bot: is this kart a server bot? */
 void heapForB(void *rcm); void releaseHeap(void *rcm); void heapDone(void); void hideNetwork(void); void restoreNetwork(void);
 void garage(int open);           /* cast.c */
@@ -114,6 +114,7 @@ void garage(int open);           /* cast.c */
 #define online 0
 #define onlineCount 8
 #define followReady(levelOf) 0
+#define placeOnLap(from, pos, dir, back, across) 0
 #define follow() ((void)0)
 #define onGrid(k, p) ((void)0)
 #define onShock(k) ((void)0)

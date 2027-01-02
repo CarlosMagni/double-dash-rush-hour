@@ -7,7 +7,7 @@ index 38f8e88..71dfc83 100644
 +1.0-beta.95
 diff --git a/server/src/bot_race.rs b/server/src/bot_race.rs
 new file mode 100644
-index 0000000..5bc082b
+index 0000000..84ad020
 --- /dev/null
 +++ b/server/src/bot_race.rs
 @@ -0,0 +1,677 @@
@@ -568,7 +568,7 @@ index 0000000..5bc082b
 +    #[test]
 +    fn bots_have_two_characters() {
 +        let Some(mut tracks) = bots::test_tracks() else { return };
-+        assert_eq!(tracks.len(), 16);
++        assert!(tracks.len() >= 16);
 +        // No recording for the course: bots keep the characters drawn in the poll.
 +        tracks.push(vec![]);
 +        let room: Vec<_> = (0..7).map(bots::kart).collect();
@@ -690,10 +690,10 @@ index 0000000..5bc082b
 +}
 diff --git a/server/src/bots.rs b/server/src/bots.rs
 new file mode 100644
-index 0000000..e737f1b
+index 0000000..45a6fcb
 --- /dev/null
 +++ b/server/src/bots.rs
-@@ -0,0 +1,856 @@
+@@ -0,0 +1,972 @@
 +//! CPU karts for worldwide Versus FFA rooms.
 +//!
 +//! A bot replays a kart recorded in a `.gkr` replay, re-timed by a per-bot speed and shifted to its
@@ -712,10 +712,12 @@ index 0000000..e737f1b
 +use heapless::LinearMap;
 +use log::{info, warn};
 +
++use crate::base64;
 +use crate::casting;
 +use crate::crypto::PublicKey;
 +use crate::formats::online::*;
 +use crate::kart::Kart;
++use crate::pack::Pack;
 +use crate::player::Player;
 +
 +/// Client frame at which karts are released.
@@ -751,11 +753,35 @@ index 0000000..e737f1b
 +
 +type TrackKey = ([u8; 32], u8);
 +
++/// A lap worked out from the files of a fan course by the same code as in the game: `name.lap`.
++#[derive(serde::Deserialize)]
++struct Lap {
++    /// Of the course, as in packs.
++    hash: String,
++    laps: u8,
++    start: [f32; 3],
++    heading: [f32; 2],
++    /// Which side of the road the first slot is on.
++    left: bool,
++    /// Duration, and points evenly spread over it.
++    frames: f32,
++    points: Vec<[f32; 3]>,
++}
++
 +static COUNT: AtomicUsize = AtomicUsize::new(0);
 +/// Percentage of the recorded speed, for rooms where nobody can choose it.
 +static SPEED: AtomicUsize = AtomicUsize::new(100);
 +/// Whether bots throw items at the others.
 +static ITEMS: AtomicBool = AtomicBool::new(false);
++/// By course: fan courses, whatever the pack they are in.
++static DRAWN: LazyLock<RwLock<HashMap<[u8; 32], Arc<Track>>>> = LazyLock::new(RwLock::default);
++/// The pack of the original courses, which the recordings come from.
++static VANILLA: LazyLock<Pack> = LazyLock::new(|| {
++    let hash = |course: &(&str, &str, &str)| base64::decode(course.2).unwrap();
++    let mut courses: Vec<[u8; 32]> = crate::courses::courses::COURSES[0].iter().map(hash).collect();
++    courses.sort_unstable();
++    Pack::new(&courses, &(0..courses.len() as u8).collect()).unwrap()
++});
 +static TRACKS: LazyLock<RwLock<HashMap<TrackKey, Vec<Arc<Track>>>>> = LazyLock::new(RwLock::default);
 +
 +#[derive(Clone, Copy, Debug)]
@@ -783,6 +809,8 @@ index 0000000..e737f1b
 +    character_ids: [CharacterId; 2],
 +    kart_id: KartId,
 +    swapped: u8,
++    /// Not a recording but a computed lap: no mushrooms, however fast it goes.
++    drawn: bool,
 +}
 +
 +pub fn count() -> usize {
@@ -806,12 +834,21 @@ index 0000000..e737f1b
 +    pk[8] as usize
 +}
 +
-+pub fn has_track(pack_hash: &[u8; 32], course_index: u8) -> bool {
-+    TRACKS.read().unwrap().contains_key(&(*pack_hash, course_index))
++pub fn has_track(pack: &Pack, course_index: u8) -> bool {
++    !tracks(pack, course_index).is_empty()
 +}
 +
-+pub fn tracks(pack_hash: &[u8; 32], course_index: u8) -> Vec<Arc<Track>> {
-+    TRACKS.read().unwrap().get(&(*pack_hash, course_index)).cloned().unwrap_or_default()
++/// Recordings of that course, also when it was recorded in another pack, or else its computed lap.
++pub fn tracks(pack: &Pack, course_index: u8) -> Vec<Arc<Track>> {
++    let tracks = TRACKS.read().unwrap();
++    if let Some(tracks) = tracks.get(&(*pack.hash(), course_index)) {
++        return tracks.clone();
++    }
++    let Some(course) = pack.courses().get(course_index as usize) else { return vec![] };
++    if let Some(i) = VANILLA.courses().iter().position(|hash| hash == course) {
++        return tracks.get(&(*VANILLA.hash(), i as u8)).cloned().unwrap_or_default();
++    }
++    DRAWN.read().unwrap().get(course).cloned().into_iter().collect()
 +}
 +
 +pub fn kart(index: usize) -> Kart {
@@ -851,6 +888,15 @@ index 0000000..e737f1b
 +fn scan(dir: &Path, seen: &mut HashSet<PathBuf>) {
 +    let Ok(entries) = fs::read_dir(dir) else { return };
 +    for path in entries.flatten().map(|entry| entry.path()) {
++        if path.extension().is_some_and(|ext| ext == "lap") && seen.insert(path.clone()) {
++            match draw(&path) {
++                Ok((course, track)) => {
++                    info!("Bots: {} ready", path.display());
++                    DRAWN.write().unwrap().insert(course, Arc::new(track));
++                }
++                Err(e) => warn!("Bots: {} skipped: {e}", path.display()),
++            }
++        }
 +        if path.extension().is_none_or(|ext| ext != "gkr") || !seen.insert(path.clone()) {
 +            continue;
 +        }
@@ -938,6 +984,75 @@ index 0000000..e737f1b
 +    Ok((key, tracks))
 +}
 +
++/// Turns a lap into a whole race: from the start point, it joins the lap while speeding up.
++fn draw(path: &Path) -> Result<([u8; 32], Track)> {
++    /// Kart positions are that much below the road, and the line that far from the start point.
++    const SINK: f32 = 22.0;
++    const LINE: f32 = 540.0;
++    let lap: Lap = serde_json::from_slice(&fs::read(path)?)?;
++    let n = lap.points.len();
++    anyhow::ensure!((16..=4096).contains(&n) && (2..=9).contains(&lap.laps), "invalid lap");
++    anyhow::ensure!(lap.frames >= 600.0 && lap.hash.len() == 64 && lap.hash.is_ascii(), "invalid lap");
++    let mut hash = [0; 32];
++    for (i, byte) in hash.iter_mut().enumerate() {
++        *byte = u8::from_str_radix(&lap.hash[2 * i..2 * i + 2], 16)?;
++    }
++    let step = lap.frames / n as f32;
++    let at = |frame: f32| -> [f32; 3] {
++        let u = (frame / step).rem_euclid(n as f32);
++        let (i, t) = (u as usize % n, u.fract());
++        let [a, b, c, d] = [n - 1, 0, 1, 2].map(|k| lap.points[(i + k) % n]);
++        std::array::from_fn(|k| {
++            let (a, b, c, d) = (a[k], b[k], c[k], d[k]);
++            b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
++        })
++    };
++    let nearest = |pos: [f32; 3]| {
++        let distance = |frame: &u32| -> f32 {
++            std::iter::zip(at(*frame as f32), pos).map(|(a, b)| (a - b).powi(2)).sum()
++        };
++        (0..lap.frames as u32).min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap() as f32
++    };
++    let [x, y, z] = lap.start;
++    let first = nearest(lap.start);
++    let line = nearest([x + LINE * lap.heading[0], y, z + LINE * lap.heading[1]]);
++    let line = (line - first).rem_euclid(lap.frames);
++    let line = if line > 0.5 * lap.frames { 6.0 } else { line };
++    let from = at(first);
++    // As in the game: 2.5 seconds to get to full speed.
++    let place = |t: f32| -> [f32; 3] {
++        let t = t.max(0.0);
++        let pos = at(first + if t < 150.0 { t * t / 300.0 } else { t - 75.0 });
++        let fade = (1.0 - t / 300.0).max(0.0);
++        let fade = fade * fade * (3.0 - 2.0 * fade);
++        std::array::from_fn(|k| pos[k] + fade * (lap.start[k] - from[k]) - if k == 1 { SINK } else { 0.0 })
++    };
++    let end = 75.0 + line + f32::from(lap.laps) * lap.frames;
++    let mut samples: Vec<Sample> = vec![];
++    for i in 0..(end as u32 + 200) / 2 + 200 {
++        let t = (2 * i) as f32 - 400.0;
++        let (a, b) = (place(t - 1.0), place(t + 1.0));
++        let vel = [0, 2].map(|k| 0.5 * (b[k] - a[k]));
++        let still = vel[0].hypot(vel[1]) < 1.0;
++        let angle = if still { samples.last().map_or(lap.heading[0].atan2(lap.heading[1]), |x| x.angle) } else { vel[0].atan2(vel[1]) };
++        samples.push(Sample { frame: GO + t, pos: place(t), vel, angle, input: u16::from(t > 0.0), driver: 0 });
++    }
++    let forward = lap.heading;
++    let side = if lap.left { -1.0 } else { 1.0 };
++    Ok((hash, Track {
++        samples,
++        laps: (1..=lap.laps).map(|i| GO + 75.0 + line + f32::from(i) * lap.frames).collect(),
++        boosts: vec![],
++        right: [forward[1] * side, -forward[0] * side],
++        forward,
++        slot: [0.0, 0.0],
++        character_ids: [CharacterId::Mario, CharacterId::Luigi],
++        kart_id: KartId::Mario,
++        swapped: 0,
++        drawn: true,
++    }))
++}
++
 +/// Which recording a bot follows, and how.
 +#[derive(Clone, Copy, Debug)]
 +pub struct Style {
@@ -1017,6 +1132,7 @@ index 0000000..e737f1b
 +            kart_id: poll_kart.kart_id,
 +            // The rest is about the recorded race, see `kart_total`.
 +            swapped: poll_kart.swapped & 1,
++            drawn: false,
 +        };
 +        if !finished {
 +            return None;
@@ -1090,7 +1206,7 @@ index 0000000..e737f1b
 +            let mushroom = |(at, id): &(f32, ItemId)| {
 +                *id != ItemId::Star && (0.0..MUSHROOM_FRAMES).contains(&(sample.frame - at))
 +            };
-+            sample.speed() > TOP_SPEED || self.boosts.iter().any(mushroom)
++            (sample.speed() > TOP_SPEED && !self.drawn) || self.boosts.iter().any(mushroom)
 +        };
 +        let pairs = self.samples.array_windows().filter(|[a, _]| is_boost(a));
 +        let boost: f32 = pairs.map(|[a, b]| b.frame - a.frame).sum::<f32>().min(0.8 * total);
@@ -1358,7 +1474,7 @@ index 0000000..e737f1b
 +        let track = self.track.clone();
 +        let before = track.line(self.at);
 +        // Boosts are the same for everyone: slowing them down would fight against the clients.
-+        let boost = self.at < self.mushroom || before.speed() > TOP_SPEED;
++        let boost = self.at < self.mushroom || (before.speed() > TOP_SPEED && !track.drawn);
 +        let target = if boost { 1.0 } else { self.cruise };
 +        self.rate += (target - self.rate).clamp(-0.01, 0.01);
 +        let mut rate = self.rate;
@@ -1491,7 +1607,7 @@ index 0000000..e737f1b
 +        ITEMS.store(true, Ordering::Relaxed);
 +        scan(dir.as_ref(), &mut HashSet::new());
 +    });
-+    Some(TRACKS.read().unwrap().values().cloned().collect())
++    Some(TRACKS.read().unwrap().values().cloned().chain(DRAWN.read().unwrap().values().map(|x| vec![x.clone()])).collect())
 +}
 +
 +#[cfg(test)]
@@ -1521,7 +1637,7 @@ index 0000000..e737f1b
 +                let mut bot = bot(index, tracks);
 +                // Whoever was recorded may have sent more than that bit.
 +                assert!(bot.track.swapped < 2);
-+                let states: Vec<_> = (MIN_CLIENT_FRAME + 1..16000).map(|f| bot.step(f, None)).collect();
++                let states: Vec<_> = (MIN_CLIENT_FRAME + 1..24000).map(|f| bot.step(f, None)).collect();
 +                for [a, b] in states.array_windows() {
 +                    let speed = f32::from(b.vel_x).hypot(f32::from(b.vel_z)) / 32.0 * VEL;
 +                    assert!(speed <= MAX_STEP + 1.0, "course {course} bot {index} speed {speed}");
@@ -1871,6 +1987,19 @@ index f8bc796..aa6aa86 100644
              "shards" => parse_number(&mut self.shards, 4096),
              "buffers_per_shard" => parse_number(&mut self.buffers_per_shard, 65536),
              "max_connections_per_shard" => parse_number(&mut self.max_connections_per_shard, 65536),
+diff --git a/server/src/courses/mod.rs b/server/src/courses/mod.rs
+index e9cd1bc..c0b59e1 100644
+--- a/server/src/courses/mod.rs
++++ b/server/src/courses/mod.rs
+@@ -15,7 +15,7 @@ use crate::base64;
+ use crate::dir_entry;
+ 
+ mod course;
+-mod courses;
++pub(crate) mod courses;
+ 
+ #[derive(Debug)]
+ pub struct Courses(HashMap<[u8; 32], Course>);
 diff --git a/server/src/item.rs b/server/src/item.rs
 index ea0e9fc..a6d6485 100644
 --- a/server/src/item.rs
@@ -2132,7 +2261,7 @@ index 91abb17..bc51281 100644
          options, &config, &update, &courses, &server_k, shards, senders, receiver, state_path,
      )?;
 diff --git a/server/src/room.rs b/server/src/room.rs
-index 5540ab5..46decad 100644
+index 5540ab5..ab68052 100644
 --- a/server/src/room.rs
 +++ b/server/src/room.rs
 @@ -11,15 +11,18 @@ use anyhow::{Context, Result};
@@ -2255,7 +2384,7 @@ index 5540ab5..46decad 100644
 +    fn start_bots(&mut self, speed: Option<usize>) {
 +        let State::Race { poll_state, bots, .. } = &mut self.state else { return };
 +        let selected = &poll_state.karts[poll_state.selected_kart_index as usize];
-+        let tracks = bots::tracks(self.pack.hash(), selected.course_index);
++        let tracks = bots::tracks(&self.pack, selected.course_index);
 +        *bots = BotRace::new(&self.karts, tracks, &mut poll_state.karts, speed);
 +    }
 +
@@ -2405,7 +2534,7 @@ index 5540ab5..46decad 100644
 +                let vote_count = karts.len();
                  let course_selection = self.options.course_selection();
 +                // Bots go along with the choices of the people, if they know the course.
-+                let known = |course_index: &u8| bots::has_track(self.pack.hash(), *course_index);
++                let known = |course_index: &u8| bots::has_track(&self.pack, *course_index);
 +                let votes: heapless::Vec<u8, MAX_ROOM_KART_COUNT> =
 +                    karts.values().map(|kart| kart.course_index).filter(known).collect();
 +                if self.karts.iter().any(|kart| bots::is_bot(kart.client_pk())) && votes.is_empty() {
@@ -2893,7 +3022,7 @@ index 5540ab5..46decad 100644
 +        let Ok(courses) = std::fs::read("src/bin/courses.bin") else { return };
 +        let courses = courses.as_chunks().0;
 +        let pack = Pack::new(courses, &(0..16).collect()).unwrap();
-+        assert!(bots::has_track(pack.hash(), 0));
++        assert!(bots::has_track(&pack, 0));
 +        // The last one has nobody with the patch: the speed of the configuration.
 +        let octets = [octet(24, 0), octet(8, 2), 0];
 +        let mut lobbies = ["easy", "hard", "stock"].map(Lobby::new);

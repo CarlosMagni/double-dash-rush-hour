@@ -42,6 +42,7 @@ Whatever happens *between* packs does not exist in the game, as each pack is alo
 | `vote.c` | online: the number of karts, carried by a spare part of the vote |
 | `network.c` | online: keeps the added karts in the same place on every screen |
 | `hits.c` | online: tells the server which bot you have just hit |
+| `route.h` | a route for the courses made by fans, worked out when the course loads, from the game's AI route and the road |
 | `pace.h` | how fast each bot drives, so that the field spreads out |
 
 Each file starts with one line that says what it is for.

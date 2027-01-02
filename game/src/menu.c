@@ -5,6 +5,7 @@
 
 void stateChoice(void *scene);                           GAME(stateChoice, 0x80169bd8)      /* screen in place, waiting for a button */
 void drawScreen2D(void *, f32 x, f32 y, void *port);  GAME(drawScreen2D, 0x80030f4c)  /* J2DScreen::draw */
+void goBack(void *scene);                                GAME(goBack, 0x8016a1d8)           /* +0x350: next scene, 1 the menu, 4 the packs */
 #ifndef TEST_LEVEL                                                           /* test: starting level, to avoid going there with the stick */
 #define TEST_LEVEL -1
 #endif
@@ -16,6 +17,10 @@ void choose(void *scene) {
     if (GRAND_PRIX(scene) && opened < 2) {
         if (!opened) openScreen(kartCount, levelOf);
         kartCount = updateScreen(); levelOf = screenLevel;
+#ifdef DDD
+        /* Fan courses: the cup screen closes as if going back, but towards the packs of DDD. VS with the 8 karts of the Grand Prix, set up by the menu: the game's 7 AI drive too, and the race ends on "another course?". */
+        if (fanCourses) { fanCourses = 0; U32(0x803bb27c, 8) = 3; goBack(scene); U32(scene, 0x350) = 4; return; }
+#endif
         if (!(U32(((char **)0x8035c638)[0], 0x1c) & 0x200)) return; /* B: the cup screen does its usual back */
     }
     stateChoice(scene);

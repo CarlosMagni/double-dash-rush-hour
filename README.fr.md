@@ -82,6 +82,18 @@ Le premier joueur de la salle choisit le nombre de karts, de 8 à 24, et le nive
 
 **Tout le monde doit avoir la même version du mod.** Si un joueur a DDD sans le mod, la course se fait simplement à 8 karts. Si deux joueurs ont des versions différentes, les karts ajoutés ne seront pas au même endroit sur leurs écrans.
 
+## Circuits de fans
+
+DDD sait lire les [circuits faits par des fans](https://mkdd.org/wiki/List_of_Custom_Tracks), au format ZIP, dans `ddd/courses` sur sa carte SD. Avec le mod, **ils ont aussi leurs bots et leurs 24 karts** : le jeu calcule le trajet tout seul, d'après celui que suivrait sa propre IA. Hors ligne, appuyez sur Y sur l'écran du nombre de karts pour les ouvrir.
+
+En ligne, tous les joueurs doivent avoir les mêmes circuits, et l'hôte donne leurs trajets au serveur, une fois :
+
+```bash
+uv run --with numpy python game/tools/fan_courses.py fans "dossier/des/zip" server/run/run/bots
+```
+
+La commande dit aussi quels circuits elle écarte, et pourquoi : 38 des 45 que nous avons essayés sont bons. Neuf ont été joués, les autres seulement contrôlés par l'outil.
+
 ## Plus de karts dans les courses hors ligne de DDD
 
 Avec le même mod installé (étape 3 ci-dessus), le Grand Prix hors ligne de DDD accepte jusqu'à 80 karts.

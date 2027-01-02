@@ -1,6 +1,6 @@
 /* Bots on a shared route, so that every screen shows them in the same place. */
 /* Where each added kart must be, from the course, the race frame counter and its number only: online, it is the same computation on both Macs.
-   One looped lap per course (outils/boucles.py); the kart drives with the game's physics and a pull keeps it at its place.
+   One looped lap per course (outils/boucles.py), worked out on the spot for the fan courses (route.h); the kart drives with the game's physics and a pull keeps it at its place.
    Offline with a chosen difficulty, same thing, and the game's 7 AI karts with them. */
 #include "core.h"
 #ifdef DDD
@@ -9,6 +9,7 @@
 #define FACE 150.0f             /* height left to the physics under the trajectory */
 #define A0 (MAX_PACKS * 8 - 8) /* in etats, the last 8 places: the game's karts, offline. The added karts stop at 120 */
 typedef struct { s16 x, y, z; u8 left, right; } Point;                     /* units/4 */
+#include "route.h"
 #define SHOCK 255                /* in elan, while the kart is released: by a crash, not by a cannon */
 typedef struct { f32 u0, across, late; int held; u8 released, soft, momentum, far; f32 seen[3]; } Follow;   /* held: frame when the kart was last taken back */
 void PSMTXConcat(void *, void *, void *);              GAME(PSMTXConcat, 0x800a9774)
@@ -21,9 +22,41 @@ static int releasedCount, replaced, heldCount, worstK; static f32 worstE, worstY
 
 int loopsValid(void) { u32 *b = (u32 *)LOOPS, s = 0; for (int i = 1; i < U16(b, 6); i++) s += b[i]; return b[0] == 0x54524a32 && s == b[-1]; }
 
+/* The routes of the 16 recorded courses (two for Luigi Circuit, 50 cc and above), by outils/circuits.py mesure. In the code section: MEM1 has no room left for data. */
+static const u32 RECORDED[] __attribute__((section(".text.recorded"))) = {0x9112d4b8, 0x4f5757bf, 0x5ef09057, 0xa4475f0d, 0x2cde49cc, 0x5ecdf8f8, 0xbc6ef68d, 0xda286c16, 0x39c10694, 0x51f85db3, 0x1df56539, 0x3543773d, 0xdf616b5f, 0xdfdbdb8f, 0x76a11e32, 0x36b4827a, 0xbd9bcee0};
+/* Fan course: the lap is worked out here, on the spot, in the heap of the packs; it goes away with them at the end of the race. */
+static int drawn;
+static int drawLap(void) {
+    drawn = 0;
+    u8 **files = PTR(PTR(rcmA, 0x44), 0x4dc); if (!files || !files[0] || !files[1]) return 0;   /* Course::mCrsData: collisions, objects and routes */
+    u32 print = printOf(files[1]), t0 = tb(); int frames = 0; for (u32 i = 0; i < sizeof RECORDED / 4; i++) if (RECORDED[i] == print) return 0;
+    Work *w = allocate(sizeof *w); pts = allocate(4096 * sizeof *pts); nPts = w && pts ? route(files[1], files[0], w, pts, 4096, &frames) : 0;
+    lap = frames; step = nPts ? lap / nPts : 0; following = drawn = nPts > 0;
+    OSReport("[12] circuit de fan %08x : %d points, tour de %d images, calcule en %d us\n", print, nPts, frames, (tb() - t0) * 2 / 81);
+    return 1;
+}
+
+/* The game's AI drives (ORIGINAL): the lap is only for the grid. */
+void gridLap(void) { if (loopsValid()) drawLap(); following = 0; }
+/* Fan courses: starting places on the lap itself, behind the start point. The route of the AI has too few points there: its chords cut across the void (Shroom Ridge, Faron Woods). */
+int placeOnLap(const f32 *from, f32 *pos, f32 *dir, f32 back, f32 across) {
+    if (!drawn) return 0;
+    int i = -1, j; f32 m = 1e18f, a[3], b[3], l;
+#define AT(k, v) for (int x = 0; x < 3; x++) v[x] = (&pts[k].x)[x] * 4.0f
+    for (j = 0; j < nPts; j++) { AT(j, a); f32 x = a[0] - from[0], y = a[1] - from[1], z = a[2] - from[2], r = x * dir[0] + z * dir[2]; if (r < -100 && (r = x * x + y * y + z * z) < m) { m = r; i = j; } }
+    if (i < 0) return 0;
+    AT(i, a); back += (a[0] - from[0]) * dir[0] + (a[2] - from[2]) * dir[2]; if (back < 0) back = 0;
+    for (int n = 0;; n++) { j = (i + nPts - 1) % nPts; AT(i, a); AT(j, b); l = root((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2])) + .01f; if (back <= l || n == nPts) break; back -= l; i = j; }
+#undef AT
+    dir[0] = (a[0] - b[0]) / l; dir[1] = 0; dir[2] = (a[2] - b[2]) / l; back = back > l ? 1 : back / l;
+    pos[0] = a[0] + (b[0] - a[0]) * back + dir[2] * across; pos[1] = a[1] + (b[1] - a[1]) * back + 60; pos[2] = a[2] + (b[2] - a[2]) * back - dir[0] * across;
+    return 1;
+}
+
 /* Before creating the packs, side A. Without a loop for this course: no added karts. */
 int followReady(int levelOf) {
-    following = 0; level = SPEEDS[levelOf] * .01f; clear(states, sizeof states);
+    following = drawn = 0; level = SPEEDS[levelOf] * .01f; clear(states, sizeof states);
+    if (drawLap()) return following;
     if (!loopsValid()) { OSReport("[12] trajectoires invalides\n"); return 0; }
     for (int i = 0; i < U16(LOOPS, 4); i++) { char *c = (char *)LOOPS + 8 + 8 * i;
         if (U16(c, 0) == U32(0x803d5b84, 0)) { nPts = U16(c, 2); lap = U16(c, 4); step = lap / nPts; pts = (Point *)((char *)LOOPS + 8 + 8 * U16(LOOPS, 4)) + U16(c, 6); following = 1; }

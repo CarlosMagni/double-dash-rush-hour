@@ -60,6 +60,7 @@ void openScreen(int n, int level) {
     if (!box || !frameImage || !triangle || !mushrooms || !corner || !button[0] || !button[1]) OSReport("[12] page : image manquante\n");
 }
 
+int fanCourses;
 /* One more frame. Returns the chosen number (and screenLevel); ouverte goes to 2 when confirmed or when going back. */
 int updateScreen(void) {
     static int side, heldFor, remaining, sound, axe, slope; int direction = 0, rises = 0, n = chosen, step = 0;
@@ -70,6 +71,9 @@ int updateScreen(void) {
         if (l & UP) rises = 1; else if (l & DOWN) rises = -1;
         if (t & 0x100) { opened = 2; SOUND(0x28); OSReport("[12] page : %d karts, niveau %d\n", chosen, screenLevel); }
         if (t & 0x200) opened = 2;
+#ifdef DDD
+        if (t & 0x800 && !ONLINE) { opened = 2; fanCourses = 1; SOUND(0x28); }   /* Y: the packs of DDD instead of the cups (menu.c) */
+#endif
     }
     if (opened == 2) { closeDigits(); return chosen; }
     if (LEVELS) {
@@ -172,5 +176,8 @@ void drawScreen(void *port) {
             putImage(PTR(gCOMMON, 0x98 + 4 * q), p->x[i] + .03f * t, p->y[i] - .04f * t + low, s, s, 0); } }
 
     { const char *r = fr ? "RETOUR" : "BACK"; f32 h = 25, l = 30 + width("OK", h) + 44 + 30 + width(r, h), x = 304 - l / 2, y = 412 + low;
+#ifdef DDD
+        if (!ONLINE) { const char *f = fr ? "Y CIRCUITS DE FANS" : "Y FAN COURSES"; f32 k = width(f, 20); x -= k / 2 + 14; word(f, x + l + 28, y, 20, 0xffffa0ff, 0xffd020ff); }
+#endif
         for (int i = 0; i < 2; i++) { corners(-1, -1, -1, -1); putImage(button[i], x + 13, y, 28, 28, 0); word(i ? r : "OK", x + 32, y, h, -1, 0xa8d0ffff); x += 30 + width("OK", h) + 44; } }
 }

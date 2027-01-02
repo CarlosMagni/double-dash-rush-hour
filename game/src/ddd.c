@@ -16,6 +16,20 @@ void releaseHeap(void *rcm) {
     takeHeap(current); PTR(rcm, 0x28) = heapA;
     OSReport("[12] tas de course %d Ko libres, tas MEM2 %d Ko libres\n", freeSpace(heapA) >> 10, freeSpace(heapB) >> 10);
 }
+/* Online, DDD's own screens come next and take most of what is left of the race heap: with a fan course heavier than the original ones, they no longer fit (Coconut Mall: 677 KB left, crash).
+   They go with the packs, which leave at the same time as the race. */
+void *newPause(void *self, void *heap);                GAME(newPause, 0x801263b8)          /* PauseManager::PauseManager, DDD's since its patches */
+void *newScreens(void *self, void *heap);              GAME(newScreens, 0x80123efc)        /* J2DManager::J2DManager: everything drawn over the race */
+static void *inMEM2(void *(*make)(void *, void *), void *self, void *heap) {
+    if (!online || !heapB) return make(self, heap);
+    void *before = takeHeap(heapB); make(self, heapB); takeHeap(before);
+    OSReport("[12] ecrans de DDD en MEM2 : tas de course %d Ko libres, tas MEM2 %d Ko libres\n", freeSpace(heapA) >> 10, freeSpace(heapB) >> 10);
+    return self;
+}
+//@dddOnly bl 0x80186fe8 pauseInMEM2
+void *pauseInMEM2(void *self, void *heap) { return inMEM2(newPause, self, heap); }
+//@dddOnly bl 0x80186fcc screensInMEM2
+void *screensInMEM2(void *self, void *heap) { return inMEM2(newScreens, self, heap); }
 /* Online, DDD's code reads the network state by kart number: B (0 to 3) would receive that of the real karts 0 to 3.
    During B, we make it believe we are offline. Addresses of boot.dol 1.0-beta.95. */
 #define gCLIENT G(0x8080fd50)                          /* RaceClient::s_instance */

@@ -14,6 +14,7 @@ void placeOnGrid(void *rcm, f32 *pos, f32 *dir, int n) {
     f32 c = getStartPoint(rcm, pos, dir, 0) & 0xff ? 600.0f : -600.0f; int k = pq->first + n, i;
     f32 f[3] = { pos[0] - dir[0] * 250.0f + dir[2] * c, pos[1], pos[2] - dir[2] * 250.0f - dir[0] * c }; /* middle of the track at the start point */
     onGrid(k, pos); f32 d = 1650.0f + (k / LANES) * GAP, l = 0, x = 0, z = 0, m = 1e18f, *b;
+    if (placeOnLap(f, pos, dir, d, (k % LANES - (LANES - 1) / 2) * GAP)) { onGrid(k, pos); return; }
     char *p = getFirstCLPoint(PTR(rcm, 0x44), 0), *q = 0;
     for (i = 0; i < 300 && p; i++, p = PTR(p, 8)) { /* closest center point behind the start */
         b = PTR(p, 4); x = b[0] - f[0]; z = b[2] - f[2];

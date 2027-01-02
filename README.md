@@ -82,6 +82,18 @@ The first player of the room chooses the number of karts, from 8 to 24, and how 
 
 **Everybody needs the same version of the mod.** If one player has DDD without it, the race simply has 8 karts. If two players have different versions, the added karts will not be in the same place on their screens.
 
+## Courses made by fans
+
+DDD plays [courses made by fans](https://mkdd.org/wiki/List_of_Custom_Tracks), in its ZIP format, from `ddd/courses` on its SD card. With the mod, **they get their bots and their 24 karts too**: the game works out the route by itself from the one its own AI would follow. Offline, press Y on the screen that asks for the number of karts to open them.
+
+Online, every player needs the same courses, and the host gives their routes to the server once:
+
+```bash
+uv run --with numpy python game/tools/fan_courses.py fans "folder/of/zips" server/run/run/bots
+```
+
+It also says which courses it leaves out, and why: 38 of the 45 that we tried are fine. Nine of them were raced, the others only checked by the tool.
+
 ## More karts in the offline races of DDD
 
 With the same mod installed (step 3 above), the offline Grand Prix of DDD takes up to 80 karts.
